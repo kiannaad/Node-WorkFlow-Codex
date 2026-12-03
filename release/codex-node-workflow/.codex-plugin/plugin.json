@@ -1,0 +1,22 @@
+{
+  "name": "codex-node-workflow",
+  "version": "0.1.36",
+  "description": "Turn-based node canvas for Codex conversations",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Codex Node Workflow",
+    "shortDescription": "View Codex conversations as a branch-aware node canvas",
+    "longDescription": "A local-only canvas for selecting Codex sessions, exploring real turn branches, editing node labels and summaries, and starting new conversation branches.",
+    "developerName": "kiannaad",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "打开 Node Workflow 网页"
+    ]
+  }
+}

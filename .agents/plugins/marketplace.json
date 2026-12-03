@@ -1,0 +1,19 @@
+{
+  "name": "node-workflow",
+  "version": "1.0.0",
+  "description": "Local conversation trees for Codex",
+  "owner": {
+    "name": "kiannaad"
+  },
+  "plugins": [
+    {
+      "name": "codex-node-workflow",
+      "source": {
+        "source": "local",
+        "path": "./release/codex-node-workflow"
+      },
+      "version": "0.1.36",
+      "description": "A local, branch-aware Codex conversation canvas"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "node-workflow": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/dist/server/index.mjs"],
+      "cwd": "${PLUGIN_ROOT}"
+    }
+  }
+}

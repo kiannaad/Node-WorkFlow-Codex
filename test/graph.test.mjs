@@ -1,0 +1,43 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadModule } from './load-module.mjs';
+const { project } = await loadModule('server/src/graph-projector.ts');
+const { workspaceOptions } = await loadModule('server/src/runtime-config.ts');
+
+test('shared turns yield one real branch with stable nonoverlapping layout', () => {
+  const turns = [{ id: 't1', status: 'completed' }, { id: 't2', status: 'completed' }];
+  const threads = [{ id: 'root', turns }, { id: 'branch', forkedFromId: 'root', turns: [turns[0], { id: 't3', status: 'completed' }] }];
+  const state = { cwd: 'C:\\Example', threadIds: ['root', 'branch'], nodePositions: {}, nodeOverrides: {} };
+  const graph = project(state, threads);
+  assert.equal(graph.nodes.length, 3);
+  assert.ok(graph.edges.some(edge => edge.source === 't1' && edge.target === 't3'));
+  assert.equal(new Set(graph.nodes.map(node => JSON.stringify(node.position))).size, 3);
+  assert.deepEqual(project(state, threads), graph);
+  state.nodePositions.t1 = { x: 800, y: 400 };
+  assert.deepEqual(project(state, threads).nodes.find(node => node.id === 't1').position, state.nodePositions.t1);
+});
+
+test('workspace discovery respects CODEX_HOME and saved roots without personal defaults', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'node-workflow-test-'));
+  const previousHome = process.env.CODEX_HOME, previousWorkspace = process.env.NODE_WORKFLOW_WORKSPACE;
+  process.env.CODEX_HOME = dir; delete process.env.NODE_WORKFLOW_WORKSPACE;
+  try {
+    const active = join(dir, 'active'), project = join(dir, 'project'), saved = join(dir, 'saved');
+    await mkdir(active); await mkdir(project); await mkdir(saved);
+    await writeFile(join(dir, '.codex-global-state.json'), JSON.stringify({
+      'local-projects': { example: { name: 'Example', rootPaths: [project] } },
+      'electron-owner-value:active-workspace-roots:example': [active],
+      'electron-owner-value:electron-saved-workspace-roots:example': [saved, active],
+    }));
+    const options = await workspaceOptions();
+    assert.deepEqual(options.map(option => option.cwd), [active, project, saved]);
+    assert.equal(options.find(option => option.cwd === project).name, 'Example');
+  } finally {
+    if (previousHome === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = previousHome;
+    if (previousWorkspace === undefined) delete process.env.NODE_WORKFLOW_WORKSPACE; else process.env.NODE_WORKFLOW_WORKSPACE = previousWorkspace;
+    await rm(dir, { recursive: true, force: true });
+  }
+});

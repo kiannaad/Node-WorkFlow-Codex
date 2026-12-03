@@ -1,0 +1,41 @@
+import os, json
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+
+resource=Path('test-results/desktop.html').read_text(encoding='utf-8')
+nodes=[{'id':'t1','type':'turn','position':{'x':60,'y':100},'data':{'title':'Desktop demo','summary':'Example','originalPrompt':'Example','threadId':'root','threadTitle':'Demo','status':'completed','turnIndex':0,'structural':False}}]
+canvas={'canvas':{'cwd':'C:\\Example','threadIds':['root'],'viewport':{'x':0,'y':0,'zoom':1}},'graph':{'nodes':nodes,'edges':[],'uncertain':[]}}
+host='''<script>
+const canvas=CANVAS;
+window.addEventListener('message',event=>{
+ const request=event.data;if(request?.jsonrpc!=='2.0'||request.id===undefined)return;
+ let result={};
+ if(request.method==='tools/call'){
+  const path=request.params.arguments.path;let value={data:[]};
+  if(path.includes('/api/canvas'))value=canvas;
+  else if(path.includes('/answer'))value={data:[{turnId:'t1',item:{type:'agentMessage',phase:'final_answer',text:'```mermaid\\nflowchart LR\\n A --> B\\n```'}}]};
+  else if(path.includes('/api/threads?'))value={data:[{id:'root',name:'Demo'}],nextCursor:null};
+  else if(path.includes('/api/revision'))value={revision:1};
+  else if(path.includes('/api/approvals'))value={approvals:[]};
+  result={structuredContent:{value},content:[]};
+ }
+ event.source.postMessage({jsonrpc:'2.0',id:request.id,result},'*');
+});
+</script>'''.replace('CANVAS',json.dumps(canvas))
+with sync_playwright() as p:
+    browser=p.chromium.launch(channel=os.environ.get('PLAYWRIGHT_CHANNEL'),headless=True)
+    page=browser.new_page(viewport={'width':1440,'height':900})
+    errors=[]
+    page.on('pageerror',lambda error:errors.append(str(error)))
+    page.on('console',lambda message:print('CONSOLE:',message.text[:200],flush=True) if message.type=='error' else None)
+    page.route('http://desktop.example.test/**',lambda route:route.fulfill(body=resource,content_type='text/html'))
+    page.set_content(host+'<iframe id="app" sandbox="allow-scripts" style="width:1400px;height:850px;border:0" src="http://desktop.example.test/app"></iframe>',wait_until='domcontentloaded')
+    frame=page.frame_locator('#app')
+    expect(frame.locator('.turn-card')).to_have_count(1,timeout=10000)
+    frame.locator('.turn-card').click()
+    expect(frame.locator('.mermaid-diagram svg')).to_have_count(1,timeout=30000)
+    frame.get_by_role('button',name='单独浏览图表').click()
+    expect(frame.get_by_role('dialog')).to_be_visible()
+    assert not errors,errors
+    print('PASS packaged self-contained Desktop HTML inside opaque sandbox iframe, mocked MCP bridge, lazy component and Mermaid rendering')
+    browser.close()
