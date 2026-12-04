@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.37 — 2026-12-04
+
+Critical Desktop startup fix for the first public package.
+
+- Restore the portable relative MCP working directory and entrypoint. Desktop did not expand `${PLUGIN_ROOT}` in `cwd`, causing Windows error 267 before the UI could start.
+- Resolve built resources relative to the server module, so an unrelated process working directory cannot break resource reads.
+- Accept resource addresses cached from 0.1.34–0.1.36 while serving the current self-contained HTML.
+- Add a manifest regression test and make package validation launch using the actual manifest, then verify resource access from an alternate cwd and through a legacy URI.
+
+The startup failure was in the packaged launch configuration. Earlier browser and direct-server tests bypassed that configuration and therefore missed it.
+
 ## 0.1.36 — 2026-12-04
 
 First public source release, following local iterations 0.1.1–0.1.35.

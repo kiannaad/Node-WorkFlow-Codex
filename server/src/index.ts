@@ -8,12 +8,14 @@ import { AppServerClient } from "./app-server-client.js";
 import { ApprovalRouter } from "./approval-router.js";
 import { WorkbenchServer } from "./http-server.js";
 import { workspaceOptions } from "./runtime-config.js";
+import { fileURLToPath } from "node:url";
 
-const server = new McpServer({ name: "codex-node-workflow", version: "0.1.36" });
+const server = new McpServer({ name: "codex-node-workflow", version: "0.1.37" });
 const app = new AppServerClient();
 const approvals = new ApprovalRouter(app);
 const workbenches = new Map<string, WorkbenchServer>();
-const staticRoot = resolve(process.cwd(), "dist", "web");
+const pluginRoot = resolve(fileURLToPath(new URL("../../", import.meta.url)));
+const staticRoot = resolve(pluginRoot, "dist", "web");
 server.registerTool("open_node_workflow", {
   description: "Open the local Codex conversation node workbench for an absolute workspace path.",
   inputSchema: { workspacePath: z.string().min(1) },
@@ -29,7 +31,7 @@ server.registerTool("open_node_workflow", {
   return { content: [{ type: "text", text: `Node workflow opened for ${result.workspace}: ${result.url}` }] };
 });
 
-const desktopUri = "ui://node-workflow/desktop-v0.1.36.html";
+const desktopUri = "ui://node-workflow/desktop-v0.1.37.html";
 let desktopWorkbench: Promise<WorkbenchServer> | undefined;
 function getDesktopWorkbench() {
   return desktopWorkbench ??= (async () => {
@@ -44,7 +46,7 @@ function getDesktopWorkbench() {
   })().catch(error => { desktopWorkbench = undefined; throw error; });
 }
 
-const desktopRoot = resolve(process.cwd(), "dist", "desktop");
+const desktopRoot = resolve(pluginRoot, "dist", "desktop");
 let desktopHtml: Promise<string> | undefined;
 async function buildDesktopHtml() {
   const index = await readFile(resolve(desktopRoot, "index.html"), "utf8");
@@ -58,12 +60,20 @@ async function buildDesktopHtml() {
   const boot = index.match(/<!--boot-start-->([\s\S]*?)<!--boot-end-->/)?.[1] || "";
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body><div id="root">${boot}</div><script type="module">${script.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
 }
+async function readDesktopResource(uri: string) {
+  desktopHtml ??= buildDesktopHtml().catch(error => { desktopHtml = undefined; throw error; });
+  return { contents: [{ uri, mimeType: "text/html;profile=mcp-app", text: await desktopHtml }] };
+}
 server.registerResource("node-workflow-desktop", desktopUri, {
   mimeType: "text/html;profile=mcp-app",
-}, async () => {
-  desktopHtml ??= buildDesktopHtml().catch(error => { desktopHtml = undefined; throw error; });
-  return { contents: [{ uri: desktopUri, mimeType: "text/html;profile=mcp-app", text: await desktopHtml }] };
-});
+}, () => readDesktopResource(desktopUri));
+// Desktop can retain the last successful tool metadata while the plugin is upgraded.
+for (const version of ["0.1.34", "0.1.35", "0.1.36"]) {
+  const uri = `ui://node-workflow/desktop-v${version}.html`;
+  server.registerResource(`node-workflow-desktop-compat-${version}`, uri, {
+    mimeType: "text/html;profile=mcp-app",
+  }, () => readDesktopResource(uri));
+}
 
 server.registerTool("node_workflow_desktop", {
   title: "Node Workflow",
