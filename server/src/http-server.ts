@@ -308,6 +308,18 @@ export class WorkbenchServer {
           if (!prompt || prompt.length > 20_000) return json(res, 400, { error: "Prompt must be 1–20,000 characters" });
           const result = await this.app.startRoot(this.cwd, prompt, typeof b.model === "string" ? b.model : undefined, await this.attachments(b.attachments)); this.index.invalidate(result.threadId); this.publish({ type: "thread-created", ...result }); return json(res, 202, result);
         }
+        const nodeMessage = url.pathname.match(/^\/api\/threads\/([^/]+)\/messages$/);
+        if (req.method === "POST" && nodeMessage) {
+          const threadId = decodeURIComponent(nodeMessage[1]); await this.requireWorkspaceThread(threadId);
+          const b = await this.body(req, 46_000_000);
+          const prompt = (typeof b.prompt === "string" ? b.prompt.trim() : "") || (Array.isArray(b.attachments) && b.attachments.length ? "请查看随附的文件。" : "");
+          const turnId = typeof b.turnId === "string" ? b.turnId : "";
+          if (!prompt || prompt.length > 20_000 || !turnId || (b.forceFork !== undefined && typeof b.forceFork !== "boolean")) return json(res, 400, { error: "A prompt, anchor turn and valid branch mode are required" });
+          const result = await this.app.sendFromNode(threadId, turnId, prompt, typeof b.model === "string" ? b.model : undefined, await this.attachments(b.attachments), b.forceFork === true);
+          this.index.invalidate(threadId); this.index.invalidate(result.threadId);
+          this.publish({ type: result.action === "continued" ? "thread-updated" : "thread-created", ...result });
+          return json(res, 202, result);
+        }
         const fork = url.pathname.match(/^\/api\/threads\/([^/]+)\/forks$/);
         if (req.method === "POST" && fork) {
           const threadId = decodeURIComponent(fork[1]); await this.requireWorkspaceThread(threadId);

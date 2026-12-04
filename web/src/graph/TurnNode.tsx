@@ -8,7 +8,7 @@ function TurnNode({ id, data, selected }: NodeProps & { data: TurnData }) {
     <header><span className="turn-index">T{String(data.turnIndex + 1).padStart(2, "0")}</span><span className={`status ${data.status}`}>{data.status === "completed" ? "完成" : data.status === "inProgress" ? "生成中" : data.status}</span></header>
     {data.rootName && <div className="root-name" title={data.rootName}>{data.rootName}</div>}
     <h3>{data.title || "新对话"}</h3><p>{data.summary || "尚无回答摘要"}</p>
-    <button className="fork-button nodrag" aria-label="从此轮创建分支" title="从此轮创建分支" onClick={(e) => { e.stopPropagation(); data.onFork?.(id); }}>+</button>
+    <button className="fork-button nodrag" aria-label="从此轮继续或创建分支" title="从此轮继续或创建分支" onClick={(e) => { e.stopPropagation(); data.onFork?.(id); }}>+</button>
     <Handle type="source" position={Position.Right} />
   </article>;
 }

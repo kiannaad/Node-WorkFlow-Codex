@@ -51,7 +51,7 @@ export class AppServerClient extends EventEmitter {
         this.emit("disconnected", error.message);
       });
       void this.request("initialize", {
-        clientInfo: { name: "codex-node-workflow", title: "Codex Node Workflow", version: "0.1.41" },
+        clientInfo: { name: "codex-node-workflow", title: "Codex Node Workflow", version: "0.1.42" },
         capabilities: { experimentalApi: true, requiredHumanApproval: true, requestAttestation: false },
       }).then(() => {
         this.notify("initialized", {});
@@ -213,6 +213,37 @@ export class AppServerClient extends EventEmitter {
     const fork = await this.request<{ thread: { id: string } }>("thread/fork", { threadId, lastTurnId, excludeTurns: true, model });
     const turn = await this.request<{ turn: { id: string } }>("turn/start", { threadId: fork.thread.id, input: [...this.input(prompt, attachments), ...references], model });
     return { threadId: fork.thread.id, turnId: turn.turn.id };
+  }
+  private nodeSubmissions = new Set<string>();
+  async sendFromNode(threadId: string, anchorTurnId: string, prompt: string, model?: string, attachments: Array<{ path: string; image: boolean }> = [], forceFork = false) {
+    if (this.nodeSubmissions.has(threadId)) throw new Error("此会话正在提交，请勿重复发送");
+    this.nodeSubmissions.add(threadId);
+    try {
+      await this.start();
+      const turns: Array<{ id: string; status: string }> = [];
+      const cursors = new Set<string>();
+      let cursor: string | undefined;
+      do {
+        const page = await this.listTurns(threadId, cursor) as { data: typeof turns; nextCursor?: string | null };
+        turns.push(...page.data);
+        cursor = page.nextCursor || undefined;
+        if (cursor && cursors.has(cursor)) throw new Error("读取会话轮次失败：重复分页");
+        if (cursor) cursors.add(cursor);
+      } while (cursor);
+      const anchor = turns.find(turn => turn.id === anchorTurnId);
+      if (!anchor) throw new Error("原轮次已不存在，请刷新后重新选择节点");
+      if (!["completed", "interrupted", "failed", "cancelled"].includes(anchor.status)) throw new Error("该轮回复尚未结束，请完成后再继续");
+      if (forceFork || turns.at(-1)?.id !== anchorTurnId) return { ...await this.forkAt(threadId, anchorTurnId, prompt, model, attachments), action: "forked" as const };
+      const original = await this.readThread(threadId);
+      const cwd = String(original.thread.cwd || "");
+      const references = /(?:^|\s)[/@][\p{L}\p{N}_]/u.test(prompt) ? composerReferences(prompt, await this.composerOptions(cwd)) : [];
+      // Resume loads the existing conversation; it does not fork or roll back its history.
+      await this.request("thread/resume", { threadId, excludeTurns: true, model });
+      const latest = await this.request<{ data: Array<{ id: string; status: string }> }>("thread/turns/list", { threadId, sortDirection: "desc", limit: 1, itemsView: "summary" });
+      if (latest.data[0]?.id !== anchorTurnId || !["completed", "interrupted", "failed", "cancelled"].includes(latest.data[0]?.status)) throw new Error("会话已更新，请刷新后从最新节点继续");
+      const result = await this.request<{ turn: { id: string } }>("turn/start", { threadId, cwd, input: [...this.input(prompt, attachments), ...references], model });
+      return { threadId, turnId: result.turn.id, action: "continued" as const };
+    } finally { this.nodeSubmissions.delete(threadId); }
   }
   respondToApproval(id: string | number, method: string, decision: Decision, extra?: Record<string, unknown>, params: Record<string, unknown> = {}): void {
     const result = method === "item/permissions/requestApproval" ? { permissions: decision === "accept" ? params.permissions : {}, scope: "turn" } :

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.42 — 2026-12-04
+
+- Reuse the same chat when replying from its latest terminal turn. Create a new chat only for historical anchors or an explicitly forced branch.
+- Add an explicit branch checkbox and preserve forced branching for the edit-prompt flow. Keep the existing explicit forks API compatible.
+- Validate all turn pages, reject unfinished anchors and duplicate in-process submissions, and recheck the tail after resume. Errors do not silently create fallback chats.
+- No existing chats are deleted, archived, merged, or rewritten by this release.
+
+
 ## 0.1.41 — 2026-12-04
 
 - Add a scrollable composer suggestion list: slash selects skills, at-sign selects enabled plugins or skills, with filtering, arrow navigation, Enter/Tab insertion and Escape/outside dismissal.
