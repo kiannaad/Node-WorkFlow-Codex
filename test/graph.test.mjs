@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadModule } from './load-module.mjs';
 const { project } = await loadModule('server/src/graph-projector.ts');
-const { workspaceOptions } = await loadModule('server/src/runtime-config.ts');
+const { workspaceOptions, initialWorkspace, rememberWorkspace } = await loadModule('server/src/runtime-config.ts');
 
 test('shared turns yield one real branch with stable nonoverlapping layout', () => {
   const turns = [{ id: 't1', status: 'completed' }, { id: 't2', status: 'completed' }];
@@ -33,7 +33,7 @@ test('workspace discovery respects CODEX_HOME and saved roots without personal d
       'electron-owner-value:electron-saved-workspace-roots:example': [saved, active],
     }));
     const options = await workspaceOptions();
-    assert.deepEqual(options.map(option => option.cwd), [active, project, saved]);
+    assert.deepEqual(options.map(option => option.cwd), [project]);
     assert.equal(options.find(option => option.cwd === project).name, 'Example');
   } finally {
     if (previousHome === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = previousHome;
@@ -52,11 +52,19 @@ test('workspace discovery uses migrated native projects rather than stale legacy
       'local-projects': { old: { name: 'Outdated', rootPaths: [legacy] } },
       'electron-owner-value:active-workspace-roots:example': [active],
     }));
+    await mkdir(native); await mkdir(active); await mkdir(legacy);
     const options = await workspaceOptions({ projects: async () => [{ id: 'native', name: 'Native project', roots: [{ path: native }, { path: active }] }] });
     assert.ok(options.some(option => option.cwd === native && option.name === 'Native project'));
     assert.ok(!options.some(option => option.cwd === legacy), 'deleted legacy projects must not be resurrected');
     assert.equal(options.filter(option => option.cwd === active).length, 1);
     assert.equal(options.find(option => option.cwd === active).name, 'Native project');
+    const source = { projects: async () => [{ id: 'one', name: 'First', roots: [{ path: native }] }, { id: 'two', name: 'Second', roots: [{ path: active }, { path: join(dir, 'missing') }] }] };
+    assert.deepEqual((await workspaceOptions(source)).map(option => option.cwd), [native, active]);
+    assert.equal(await initialWorkspace(source), native);
+    await rememberWorkspace(active);
+    assert.equal(await initialWorkspace(source), active);
+    assert.equal(await initialWorkspace({ projects: async () => [{ id: 'one', name: 'First', roots: [{ path: native }] }] }), native);
+
     const empty = await workspaceOptions({ projects: async () => [] });
     assert.ok(!empty.some(option => option.cwd === legacy), 'a supported empty native list must remain authoritative');
     const fallback = await workspaceOptions({ projects: async () => { throw Object.assign(new Error('unsupported'), { code: -32601 }); } });

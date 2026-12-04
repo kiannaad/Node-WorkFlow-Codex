@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import type { AppServerClient, Decision } from "./app-server-client.js";
 import type { ApprovalRouter } from "./approval-router.js";
-import { workspaceOptions, codexHome } from "./runtime-config.js";
+import { workspaceOptions, rememberWorkspace, codexHome } from "./runtime-config.js";
 import { ThreadIndex } from "./services/thread-index.js";
 
 const mime: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
@@ -147,15 +147,7 @@ export class WorkbenchServer {
           this.sse.add(res); req.on("close", () => this.sse.delete(res)); return;
         }
         if (req.method === "GET" && url.pathname === "/api/workspaces") {
-          const options = new Map((await workspaceOptions(this.app)).map(option => [option.cwd.toLowerCase(), option]));
-          const extras = [...this.launchWorkspaces, this.cwd];
-          for (const cwd of extras) {
-            if (!cwd || options.has(cwd.toLowerCase())) continue;
-            if (await stat(cwd).then((entry) => entry.isDirectory()).catch(() => false)) {
-              options.set(cwd.toLowerCase(), { cwd, name: cwd.split(/[\\/]/).filter(Boolean).at(-1) || cwd });
-            }
-          }
-          return json(res, 200, { data: [...options.values()] });
+          return json(res, 200, { data: await workspaceOptions(this.app) });
         }
         if (req.method === "POST" && url.pathname === "/api/workspace") {
           const { cwd } = await this.body(req);
@@ -164,6 +156,7 @@ export class WorkbenchServer {
           if (!(await stat(target)).isDirectory()) return json(res, 400, { error: "工作区必须是文件夹" });
           await this.validateWorkspace(target);
           const canvas = await this.index.canvas(target);
+          await rememberWorkspace(target);
           this.cwd = target;
           this.publish({ type: "workspace-changed" });
           return json(res, 200, canvas);

@@ -27,7 +27,7 @@ window.addEventListener("message", (event) => {
 
 function initialize() {
   return ready ??= request("ui/initialize", {
-    appInfo: { name: "Node Workflow", version: "0.1.38" },
+    appInfo: { name: "Node Workflow", version: "0.1.39" },
     appCapabilities: {}, protocolVersion: "2026-01-26",
   }).then(() => {
     window.parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*");

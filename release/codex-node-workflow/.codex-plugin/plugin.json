@@ -1,6 +1,6 @@
 {
   "name": "codex-node-workflow",
-  "version": "0.1.38",
+  "version": "0.1.39",
   "description": "Turn-based node canvas for Codex conversations",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",

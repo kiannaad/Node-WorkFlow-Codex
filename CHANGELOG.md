@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.39 — 2026-12-04
+
+- List only existing Desktop project folders, preserving native project order. Historical active/saved folders no longer create dropdown entries.
+- Restore the last successfully selected workspace; on first use or stale selection, choose the first valid Desktop project. Preferences persist outside the sandbox iframe.
+
+
 ## 0.1.38 — 2026-12-04
 
 - Discover every native Codex project via the paginated `project/list` API, including all roots per project, instead of treating the legacy global-state JSON as the full project catalog.

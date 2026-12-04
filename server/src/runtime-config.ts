@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { join, isAbsolute } from "node:path";
-import { readFile } from "node:fs/promises";
+import { readFile, stat, mkdir, writeFile, rename } from "node:fs/promises";
 
 export const codexHome = () => process.env.CODEX_HOME || join(homedir(), ".codex");
 type ProjectSource = { projects(): Promise<Array<{ id: string; name: string; roots: Array<{ path: string }> }>> };
@@ -14,10 +14,6 @@ export async function workspaceOptions(source?: ProjectSource) {
     const key = cwd.replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase();
     if (!options.has(key) || authoritative) options.set(key, { cwd, name: name || cwd.split(/[\\/]/).filter(Boolean).at(-1) || cwd });
   };
-  add(process.env.NODE_WORKFLOW_WORKSPACE);
-  for (const [key, value] of Object.entries(state)) {
-    if (/(?:^|:)active-workspace-roots(?::|$)/.test(key) && Array.isArray(value)) for (const cwd of value) add(cwd);
-  }
   let nativeProjects: Awaited<ReturnType<ProjectSource["projects"]>> | undefined;
   if (source) {
     try { nativeProjects = await source.projects(); }
@@ -32,8 +28,26 @@ export async function workspaceOptions(source?: ProjectSource) {
     const projects = Object.values((state["local-projects"] || {}) as Record<string, { rootPaths?: unknown[]; name?: string }>);
     for (const project of projects) for (const cwd of project.rootPaths || []) add(cwd, project.name, true);
   }
-  for (const [key, value] of Object.entries(state)) {
-    if (/(?:^|:)electron-saved-workspace-roots(?::|$)/.test(key) && Array.isArray(value)) for (const cwd of value) add(cwd);
-  }
-  return [...options.values()];
+  const valid = await Promise.all([...options.values()].map(async option =>
+    await stat(option.cwd).then(info => info.isDirectory()).catch(() => false) ? option : undefined));
+  return valid.filter((option): option is { cwd: string; name: string } => Boolean(option));
+}
+
+const workspacePreference = () => join(codexHome(), "node-workflow", "last-workspace.json");
+export async function rememberWorkspace(cwd: string) {
+  await mkdir(join(codexHome(), "node-workflow"), { recursive: true });
+  const path = workspacePreference();
+  const temporary = `${path}.${process.pid}.${Date.now()}.tmp`;
+  await writeFile(temporary, JSON.stringify({ cwd }), "utf8");
+  await rename(temporary, path);
+}
+export async function initialWorkspace(source?: ProjectSource) {
+  const options = await workspaceOptions(source);
+  let previous = "";
+  try { previous = JSON.parse(await readFile(workspacePreference(), "utf8")).cwd || ""; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT" && !(error instanceof SyntaxError)) throw error; }
+  const key = (path: string) => path.replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase();
+  const selected = options.find(option => key(option.cwd) === key(previous)) || options[0];
+  if (!selected) throw new Error("未找到有效的 Desktop 工作区");
+  return selected.cwd;
 }
