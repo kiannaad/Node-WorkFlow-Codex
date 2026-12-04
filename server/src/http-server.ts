@@ -21,6 +21,10 @@ export class WorkbenchServer {
   private launchWorkspaces = new Set<string>();
   private sse = new Set<ServerResponse>();
   private index: ThreadIndex;
+  private closed = false;
+  private writes = new Set<Promise<void>>();
+  private closePromise?: Promise<void>;
+  private lifetime = new AbortController();
   constructor(private app: AppServerClient, private approvals: ApprovalRouter, private staticRoot: string) {
     this.index = new ThreadIndex(app);
     app.on("notification", (method: string, params: Record<string, unknown>) => {
@@ -40,8 +44,21 @@ export class WorkbenchServer {
     approvals.on("resolved", (result) => this.publish({ type: "approval-resolved", ...result }));
     app.on("disconnected", (message) => this.publish({ type: "connection", status: "disconnected", message }));
   }
+  close(): Promise<void> {
+    if (this.closePromise) return this.closePromise;
+    this.closed = true;
+    this.lifetime.abort();
+    for (const response of this.sse) response.end();
+    this.sse.clear();
+    this.server?.close();
+    this.server?.closeAllConnections();
+    return this.closePromise = new Promise(resolve => {
+      const deadline = setTimeout(resolve, 500);
+      void Promise.allSettled([...this.writes]).then(() => { clearTimeout(deadline); resolve(); });
+    });
+  }
   private revision = 0;
-  private publish(event: unknown) { this.revision++; const row = `data: ${JSON.stringify(event)}\n\n`; for (const res of this.sse) res.write(row); }
+  private publish(event: unknown) { if (this.closed) return; this.revision++; const row = `data: ${JSON.stringify(event)}\n\n`; for (const res of this.sse) res.write(row); }
   private async validateWorkspace(cwd: string) {
     if (!/^(?:[A-Za-z]:\\|\\\\)/.test(cwd)) throw new Error("Choose an absolute Windows workspace path");
     await this.app.start();
@@ -56,12 +73,13 @@ export class WorkbenchServer {
     if (!this.server) await this.listen();
   }
   async desktopRequest(path: string, method: string, body?: string) {
+    if (this.closed) throw new Error("Workbench is closing");
     if (!/^\/api\//.test(path) || path.includes("#") || path.includes("\\") || path.startsWith("/api/events")) throw new Error("Invalid workbench API path");
     const base = `http://127.0.0.1:${this.port}`;
     const url = new URL(path, base);
     if (url.origin !== base) throw new Error("Invalid workbench API origin");
     const response = await fetch(url, {
-      method, headers: { authorization: `Bearer ${this.token}`, origin: base, "content-type": "application/json" },
+      signal: this.lifetime.signal, method, headers: { authorization: `Bearer ${this.token}`, origin: base, "content-type": "application/json" },
       body: method === "GET" ? undefined : body,
     });
     const value = await response.json() as { error?: string };
@@ -79,8 +97,15 @@ export class WorkbenchServer {
     return { url: `http://127.0.0.1:${this.port}/`, workspace: cwd };
   }
   private async listen() {
+    if (this.closed) throw new Error("Workbench is closing");
     this.token = randomBytes(32).toString("hex");
-    this.server = createServer((req, res) => { void this.handle(req, res); });
+    this.server = createServer((req, res) => {
+      const work = this.handle(req, res);
+      if (req.method !== "GET") {
+        this.writes.add(work);
+        void work.finally(() => this.writes.delete(work)).catch(() => undefined);
+      }
+    });
     await new Promise<void>((resolve, reject) => {
       this.server!.once("error", reject);
       this.server!.listen(0, "127.0.0.1", () => {

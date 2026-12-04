@@ -18,8 +18,11 @@ export class AppServerClient extends EventEmitter {
   private pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void; timer: NodeJS.Timeout }>();
   private ready?: Promise<void>;
   private stderrTail = "";
+  private closing = false;
+  private closePromise?: Promise<void>;
 
   async start(): Promise<void> {
+    if (this.closing) throw new Error("Codex App Server is closing");
     if (this.ready) return this.ready;
     this.ready = new Promise<void>((resolve, reject) => {
       let cli = process.env.CODEX_CLI_PATH;
@@ -42,7 +45,7 @@ export class AppServerClient extends EventEmitter {
         this.emit("disconnected", error.message);
       });
       void this.request("initialize", {
-        clientInfo: { name: "codex-node-workflow", title: "Codex Node Workflow", version: "0.1.39" },
+        clientInfo: { name: "codex-node-workflow", title: "Codex Node Workflow", version: "0.1.40" },
         capabilities: { experimentalApi: true, requiredHumanApproval: true, requestAttestation: false },
       }).then(() => {
         this.notify("initialized", {});
@@ -83,7 +86,7 @@ export class AppServerClient extends EventEmitter {
     if (["thread/name/set", "thread/archive", "thread/unarchive", "thread/settings/update", "thread/resume", "turn/start"].includes(method)) {
       this.threadHeaders.deleteWhere(key => key === params.threadId);
     }
-    if (!this.child || this.child.exitCode !== null) return Promise.reject(new Error("Codex App Server is not running"));
+    if (this.closing || !this.child || this.child.exitCode !== null) return Promise.reject(new Error("Codex App Server is not running"));
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`Codex App Server request timed out: ${method}`)); }, 30_000);
@@ -204,5 +207,30 @@ export class AppServerClient extends EventEmitter {
       method === "mcpServer/elicitation/request" ? { action: decision, content: decision === "accept" ? extra?.content ?? {} : null, _meta: null } : { decision };
     this.child?.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
   }
-  close(): void { this.threadHeaders.clear(); this.modelCatalog.clear(); this.child?.kill(); this.child = undefined; this.ready = undefined; }
+  close(): Promise<void> {
+    if (this.closePromise) return this.closePromise;
+    this.closing = true;
+    this.threadHeaders.clear(); this.modelCatalog.clear();
+    for (const request of this.pending.values()) { clearTimeout(request.timer); request.reject(new Error("Codex App Server is closing")); }
+    this.pending.clear();
+    const child = this.child;
+    this.child = undefined; this.ready = undefined;
+    return this.closePromise = new Promise<void>((resolve) => {
+      if (!child || child.exitCode !== null || child.signalCode !== null) { resolve(); return; }
+      let force: NodeJS.Timeout, deadline: NodeJS.Timeout;
+      let finished = false;
+      const finish = () => { if (finished) return; finished = true; clearTimeout(force); clearTimeout(deadline); child.off("exit", finish); resolve(); };
+      child.once("exit", finish);
+      // EOF lets the wrapped Codex process exit too, unlike killing only cmd.exe.
+      child.stdin.end();
+      force = setTimeout(() => {
+        if (process.platform === "win32" && child.pid) {
+          const killer = spawn("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+          killer.on("error", () => { child.kill(); });
+          killer.unref();
+        } else child.kill("SIGKILL");
+      }, 1000);
+      deadline = setTimeout(finish, 2000);
+    });
+  }
 }

@@ -10,10 +10,18 @@ import { WorkbenchServer } from "./http-server.js";
 import { initialWorkspace } from "./runtime-config.js";
 import { fileURLToPath } from "node:url";
 
-const server = new McpServer({ name: "codex-node-workflow", version: "0.1.39" });
+const server = new McpServer({ name: "codex-node-workflow", version: "0.1.40" });
 const app = new AppServerClient();
 const approvals = new ApprovalRouter(app);
 const workbenches = new Map<string, WorkbenchServer>();
+const allWorkbenches = new Set<WorkbenchServer>();
+let shuttingDown = false;
+function createWorkbench() {
+  if (shuttingDown) throw new Error("Node Workflow is closing");
+  const workbench = new WorkbenchServer(app, approvals, staticRoot);
+  allWorkbenches.add(workbench);
+  return workbench;
+}
 const pluginRoot = resolve(fileURLToPath(new URL("../../", import.meta.url)));
 const staticRoot = resolve(pluginRoot, "dist", "web");
 server.registerTool("open_node_workflow", {
@@ -26,17 +34,17 @@ server.registerTool("open_node_workflow", {
   if (!info.isDirectory()) throw new Error("workspacePath must be a directory");
   const key = cwd.replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase();
   let workbench = workbenches.get(key);
-  if (!workbench) { workbench = new WorkbenchServer(app, approvals, staticRoot); workbenches.set(key, workbench); }
+  if (!workbench) { workbench = createWorkbench(); workbenches.set(key, workbench); }
   const result = await workbench.open(cwd);
   return { content: [{ type: "text", text: `Node workflow opened for ${result.workspace}: ${result.url}` }] };
 });
 
-const desktopUri = "ui://node-workflow/desktop-v0.1.39.html";
+const desktopUri = "ui://node-workflow/desktop-v0.1.40.html";
 let desktopWorkbench: Promise<WorkbenchServer> | undefined;
 function getDesktopWorkbench() {
   return desktopWorkbench ??= (async () => {
     const cwd = await initialWorkspace(app);
-    const workbench = new WorkbenchServer(app, approvals, staticRoot);
+    const workbench = createWorkbench();
     await workbench.startEmbedded(cwd);
     return workbench;
   })().catch(error => { desktopWorkbench = undefined; throw error; });
@@ -66,7 +74,7 @@ server.registerResource("node-workflow-desktop", desktopUri, {
   mimeType: "text/html;profile=mcp-app",
 }, () => readDesktopResource(desktopUri));
 // Desktop can retain the last successful tool metadata while the plugin is upgraded.
-for (const version of ["0.1.34", "0.1.35", "0.1.36", "0.1.37"]) {
+for (const version of ["0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.39"]) {
   const uri = `ui://node-workflow/desktop-v${version}.html`;
   server.registerResource(`node-workflow-desktop-compat-${version}`, uri, {
     mimeType: "text/html;profile=mcp-app",
@@ -86,11 +94,20 @@ server.registerTool("node_workflow_desktop_api", {
   inputSchema: { path: z.string().startsWith("/api/"), method: z.enum(["GET", "POST", "PUT", "PATCH"]), body: z.string().max(46000000).optional() },
   _meta: { ui: { visibility: ["app"] } },
 }, async ({ path, method, body }) => {
+  if (shuttingDown) throw new Error("Node Workflow is closing");
   const workbench = await getDesktopWorkbench();
   const value = await workbench.desktopRequest(path, method, body);
   return { structuredContent: { value }, content: [] };
 });
 
+async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  await Promise.allSettled([...allWorkbenches].map(workbench => workbench.close()).concat(app.close()));
+  process.exit(0);
+}
+process.once("SIGINT", () => void shutdown());
+process.once("SIGTERM", () => void shutdown());
+process.stdin.once("end", () => void shutdown());
+server.server.onclose = () => { void shutdown(); };
 await server.connect(new StdioServerTransport());
-process.on("SIGINT", () => { app.close(); process.exit(0); });
-process.on("SIGTERM", () => { app.close(); process.exit(0); });

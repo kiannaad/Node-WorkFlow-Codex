@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.40 — 2026-12-04
+
+- Stop embedded host calls and release pending requests on pagehide or host resource teardown; honor cancellation during initialization and tool calls.
+- Close loopback HTTP connections and abort internal fetches on MCP EOF, transport close, or termination.
+- Shut down the owned App Server through stdin EOF, reject pending requests immediately, and bound fallback process-tree cleanup on Windows.
+- Desktop's separate retired-context restart defect remains outside this plugin release.
+
+
 ## 0.1.39 — 2026-12-04
 
 - List only existing Desktop project folders, preserving native project order. Historical active/saved folders no longer create dropdown entries.
