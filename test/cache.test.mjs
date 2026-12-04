@@ -118,3 +118,17 @@ test('thread header reads coalesce and lifecycle notifications invalidate them',
   await app.readThread('example'); assert.equal(reads, 2);
   app.close();
 });
+
+test('native project discovery consumes every page and all project roots', async () => {
+  const app = new AppServerClient(); const cursors = [];
+  app.start = async () => {};
+  app.request = async (method, params) => {
+    assert.equal(method, 'project/list'); cursors.push(params.cursor);
+    return params.cursor ? { data: [{ id: 'b', name: 'Second', roots: [{ path: 'C:\\Two' }, { path: 'C:\\Three' }] }], nextCursor: null }
+      : { data: [{ id: 'a', name: 'First', roots: [{ path: 'C:\\One' }] }], nextCursor: 'page-2' };
+  };
+  const projects = await app.projects();
+  assert.deepEqual(cursors, [undefined, 'page-2']);
+  assert.equal(projects.flatMap(project => project.roots).length, 3);
+  app.close();
+});

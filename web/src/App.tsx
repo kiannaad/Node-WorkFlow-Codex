@@ -200,11 +200,23 @@ function Workbench() {
   const onFork = useCallback((id: string) => { const found = graph?.nodes.find((n) => n.id === id); if (found) setComposer({ target: found }); }, [graph]);
   const [switching, setSwitching] = useState(false);
   const [workspaces, setWorkspaces] = useState<Array<{ cwd: string; name: string }>>([]);
-  useEffect(() => {
-    void api<{ data: Array<{ cwd: string; name: string }> }>("/api/workspaces")
+  const workspaceRequest = useRef<Promise<void> | undefined>(undefined);
+  const loadWorkspaces = useCallback(() => {
+    if (workspaceRequest.current) return workspaceRequest.current;
+    const request = api<{ data: Array<{ cwd: string; name: string }> }>("/api/workspaces")
       .then(({ data }) => setWorkspaces(data))
-      .catch((e: Error) => setError("读取 Codex 工作区失败：" + e.message));
+      .catch((e: Error) => setError("读取 Codex 工作区失败：" + e.message))
+      .finally(() => { if (workspaceRequest.current === request) workspaceRequest.current = undefined; });
+    workspaceRequest.current = request;
+    return request;
   }, []);
+  useEffect(() => {
+    const reload = () => { if (document.visibilityState === "visible") void loadWorkspaces(); };
+    void loadWorkspaces();
+    window.addEventListener("focus", reload);
+    document.addEventListener("visibilitychange", reload);
+    return () => { window.removeEventListener("focus", reload); document.removeEventListener("visibilitychange", reload); };
+  }, [loadWorkspaces]);
   async function switchWorkspaceWork(cwd: string) {
     if (!cwd || cwd === data?.canvas.cwd) return;
     const operation = loadingOperation.current;
@@ -223,7 +235,7 @@ function Workbench() {
     }
   }
   async function switchWorkspace(cwd: string) { if (!cwd || cwd === data?.canvas.cwd) return; await foreground("正在切换工作区，读取画布…", () => switchWorkspaceWork(cwd)).catch(() => undefined); }
-  return <main className="app-shell"><header className="topbar"><div className="workbench-title">Node Workflow</div><div className="top-actions"><select className="workspace-switch" aria-label="切换工作区" disabled={switching || !workspaces.length} value={workspaces.find((item) => item.cwd.toLowerCase() === data?.canvas.cwd.toLowerCase())?.cwd || ""} onChange={(event) => void switchWorkspace(event.target.value)}><option value="">切换工作区</option>{workspaces.map(({ cwd, name }) => <option key={cwd} title={cwd} value={cwd}>{name}</option>)}</select><label className="model-picker">模型 <select value={catalog.some((entry) => entry.model === chosenModel) ? chosenModel : ""} onChange={(e) => { setChosenModel(e.target.value); if (preferenceKey) savePreference(preferenceKey, e.target.value); }}><option value="">{catalogError ? "模型列表加载失败" : "使用默认模型"}</option>{catalog.map((entry) => <option key={entry.model} value={entry.model}>{entry.displayName || entry.model}</option>)}</select></label><span className={`connection ${status === "已连接" ? "online" : ""}`}><i />{status}</span><button className="new-root" onClick={() => setComposer({})}><span>＋</span> 新建根会话</button></div></header>
+  return <main className="app-shell"><header className="topbar"><div className="workbench-title">Node Workflow</div><div className="top-actions"><select className="workspace-switch" onFocus={() => void loadWorkspaces()} onPointerDown={() => void loadWorkspaces()} aria-label="切换工作区" disabled={switching || !workspaces.length} value={workspaces.find((item) => item.cwd.toLowerCase() === data?.canvas.cwd.toLowerCase())?.cwd || ""} onChange={(event) => void switchWorkspace(event.target.value)}><option value="">切换工作区</option>{workspaces.map(({ cwd, name }) => <option key={cwd} title={cwd} value={cwd}>{name}</option>)}</select><label className="model-picker">模型 <select value={catalog.some((entry) => entry.model === chosenModel) ? chosenModel : ""} onChange={(e) => { setChosenModel(e.target.value); if (preferenceKey) savePreference(preferenceKey, e.target.value); }}><option value="">{catalogError ? "模型列表加载失败" : "使用默认模型"}</option>{catalog.map((entry) => <option key={entry.model} value={entry.model}>{entry.displayName || entry.model}</option>)}</select></label><span className={`connection ${status === "已连接" ? "online" : ""}`}><i />{status}</span><button className="new-root" onClick={() => setComposer({})}><span>＋</span> 新建根会话</button></div></header>
     <div className="workspace"><div className={`left-column ${pickerOpen ? "" : "collapsed"}`}>{pickerOpen && <SidebarGrip side="left" />}{pickerOpen && <SessionPicker workspacePending={switching} selectedThreadId={node?.data.threadId} selected={selectedIds} revision={rootRevision} onChange={changeSelection} onRenamed={refresh} />}<button className="collapse-picker" onClick={() => setPickerOpen(!pickerOpen)} aria-expanded={pickerOpen} aria-label={pickerOpen ? "收起会话栏" : "展开会话栏"} title={pickerOpen ? "收起会话栏" : "展开会话栏"}>{pickerOpen ? "‹" : "›"}</button></div>
       <section className="center-column"><div className="canvas-toolbar"><div><h1>对话地图 <small>{graph?.nodes.length || 0} 个节点</small></h1></div><div className="toolbar-tools"><span className="branch-legend"><i />真实分支</span><span className="line-legend" /><button onClick={() => void refresh()} title="刷新">↻</button></div></div>{graph?.uncertain.length ? <div className="notice">有 {graph.uncertain.length} 个会话的祖先关系无法确认，已作为独立根显示。</div> : null}{error && <div className="notice error">{error}</div>}
         <div className="canvas-area">{graph ? <WorkflowCanvas layoutRevision={layoutRevision} focusRequest={focusRequest} graph={graph} selected={selected} viewport={data?.canvas.viewport} onSelect={setSelected} onMove={move} onViewport={saveViewport} onFork={onFork} onArrange={arrange} arranging={arranging} /> : <div className="loading canvas-loading">正在读取会话…</div>}{graph && !graph.nodes.length && !loading && <div className="canvas-empty"><div className="empty-symbol">✳</div><h2>先选几段对话</h2><p>从左侧加入会话，或开启一个新的根会话。</p><button className="primary-button" onClick={() => setComposer({})}>开启新方向 ↗</button></div>}{loading && <LoadingScreen phase={loading.phase} error={loading.error} onRetry={() => retryLoading.current()} />}</div>

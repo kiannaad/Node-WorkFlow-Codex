@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.38 — 2026-12-04
+
+- Discover every native Codex project via the paginated `project/list` API, including all roots per project, instead of treating the legacy global-state JSON as the full project catalog.
+- Keep active/saved folder workspaces, deduplicate normalized paths, and use native project names. Ignore stale legacy project entries when the native API is supported; use legacy projects only when the method is unavailable.
+- Refresh workspace options on dropdown focus/open and window focus, coalescing simultaneous reads.
+- Add migrated-state, multi-page/multi-root, empty-native-list and failure/fallback tests. No personal workspace is hardcoded or inserted into Codex state.
+
 ## 0.1.37 — 2026-12-04
 
 Critical Desktop startup fix for the first public package.

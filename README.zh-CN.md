@@ -32,7 +32,7 @@ codex plugin add codex-node-workflow@node-workflow
 
 ## 配置和开发
 
-可选变量：`CODEX_CLI_PATH` 指定 CLI，`CODEX_HOME` 指定数据目录，`NODE_WORKFLOW_WORKSPACE` 指定 Desktop 初始工作区。默认从 Codex 已有项目、活动工作区与保存的目录发现工作区。
+可选变量：`CODEX_CLI_PATH` 指定 CLI，`CODEX_HOME` 指定数据目录，`NODE_WORKFLOW_WORKSPACE` 指定 Desktop 初始工作区。默认通过 Codex 的 project/list 接口完整读取项目及所有根目录，再合并活动工作区和保存目录；只有旧版不支持接口时才使用旧 JSON 项目列表。
 
 ```powershell
 npm ci

@@ -51,7 +51,8 @@ codex plugin add codex-node-workflow@node-workflow
 | `CODEX_HOME` | Codex data directory; defaults to `~/.codex`. |
 | `NODE_WORKFLOW_WORKSPACE` | Optional initial Desktop workspace when automatic project discovery is unsuitable. |
 
-Desktop project discovery reads Codex's local project/active/saved-workspace state.
+Desktop project discovery uses Codex's paginated native project/list API, plus active/saved folder workspaces.
+Legacy JSON projects are used only if the native API is unavailable.
 The App Server methods and Desktop state format are experimental and can change between Codex versions.
 The local CLI used during development was `0.173.0-alpha.4.1`; host compatibility is not guaranteed for every release.
 If no workspace is found, create/open a local Codex project first or set `NODE_WORKFLOW_WORKSPACE`.

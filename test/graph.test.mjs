@@ -41,3 +41,30 @@ test('workspace discovery respects CODEX_HOME and saved roots without personal d
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('workspace discovery uses migrated native projects rather than stale legacy project entries', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'node-workflow-project-test-'));
+  const oldHome = process.env.CODEX_HOME, oldWorkspace = process.env.NODE_WORKFLOW_WORKSPACE;
+  process.env.CODEX_HOME = dir; delete process.env.NODE_WORKFLOW_WORKSPACE;
+  try {
+    const native = join(dir, 'native'), legacy = join(dir, 'deleted-legacy'), active = join(dir, 'active');
+    await writeFile(join(dir, '.codex-global-state.json'), JSON.stringify({
+      'local-projects': { old: { name: 'Outdated', rootPaths: [legacy] } },
+      'electron-owner-value:active-workspace-roots:example': [active],
+    }));
+    const options = await workspaceOptions({ projects: async () => [{ id: 'native', name: 'Native project', roots: [{ path: native }, { path: active }] }] });
+    assert.ok(options.some(option => option.cwd === native && option.name === 'Native project'));
+    assert.ok(!options.some(option => option.cwd === legacy), 'deleted legacy projects must not be resurrected');
+    assert.equal(options.filter(option => option.cwd === active).length, 1);
+    assert.equal(options.find(option => option.cwd === active).name, 'Native project');
+    const empty = await workspaceOptions({ projects: async () => [] });
+    assert.ok(!empty.some(option => option.cwd === legacy), 'a supported empty native list must remain authoritative');
+    const fallback = await workspaceOptions({ projects: async () => { throw Object.assign(new Error('unsupported'), { code: -32601 }); } });
+    assert.ok(fallback.some(option => option.cwd === legacy));
+    await assert.rejects(workspaceOptions({ projects: async () => { throw new Error('project service offline'); } }), /project service offline/);
+  } finally {
+    if (oldHome === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = oldHome;
+    if (oldWorkspace === undefined) delete process.env.NODE_WORKFLOW_WORKSPACE; else process.env.NODE_WORKFLOW_WORKSPACE = oldWorkspace;
+    await rm(dir, { recursive: true, force: true });
+  }
+});

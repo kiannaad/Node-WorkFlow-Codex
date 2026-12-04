@@ -147,7 +147,7 @@ export class WorkbenchServer {
           this.sse.add(res); req.on("close", () => this.sse.delete(res)); return;
         }
         if (req.method === "GET" && url.pathname === "/api/workspaces") {
-          const options = new Map((await workspaceOptions()).map(option => [option.cwd.toLowerCase(), option]));
+          const options = new Map((await workspaceOptions(this.app)).map(option => [option.cwd.toLowerCase(), option]));
           const extras = [...this.launchWorkspaces, this.cwd];
           for (const cwd of extras) {
             if (!cwd || options.has(cwd.toLowerCase())) continue;

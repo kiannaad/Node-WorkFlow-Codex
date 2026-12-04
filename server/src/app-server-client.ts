@@ -42,7 +42,7 @@ export class AppServerClient extends EventEmitter {
         this.emit("disconnected", error.message);
       });
       void this.request("initialize", {
-        clientInfo: { name: "codex-node-workflow", title: "Codex Node Workflow", version: "0.1.37" },
+        clientInfo: { name: "codex-node-workflow", title: "Codex Node Workflow", version: "0.1.38" },
         capabilities: { experimentalApi: true, requiredHumanApproval: true, requestAttestation: false },
       }).then(() => {
         this.notify("initialized", {});
@@ -75,7 +75,7 @@ export class AppServerClient extends EventEmitter {
     if (!pending) return;
     clearTimeout(pending.timer);
     this.pending.delete(id);
-    if (response.error) pending.reject(new Error(response.error.message || "App Server request failed"));
+    if (response.error) pending.reject(Object.assign(new Error(response.error.message || "App Server request failed"), { code: response.error.code }));
     else pending.resolve(response.result);
   }
 
@@ -131,6 +131,20 @@ export class AppServerClient extends EventEmitter {
     const page = await this.request<{ data: Record<string, unknown>[]; nextCursor: string | null }>("thread/list", { cwd: input.cwd, archived: input.archived, cursor: input.cursor, limit: 100, modelProviders: [] });
     for (let i = 0; i < page.data.length; i += 12) await Promise.all(page.data.slice(i, i + 12).map(thread => this.recoverFork(thread)));
     return page;
+  }
+  async projects() {
+    await this.start();
+    const projects: Array<{ id: string; name: string; roots: Array<{ path: string }> }> = [];
+    const seenCursors = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const result = await this.request<{ data: typeof projects; nextCursor?: string | null }>("project/list", { cursor, limit: 100, sortKey: "position", sortDirection: "asc" });
+      projects.push(...result.data);
+      cursor = result.nextCursor || undefined;
+      if (cursor && seenCursors.has(cursor)) throw new Error("Project listing returned a repeated cursor");
+      if (cursor) seenCursors.add(cursor);
+    } while (cursor);
+    return projects;
   }
   readThread(threadId: string) {
     return this.threadHeaders.get(threadId, 5000, async () => {
