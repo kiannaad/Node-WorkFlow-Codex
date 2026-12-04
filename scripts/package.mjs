@@ -6,7 +6,7 @@ const target = join(root, 'release', 'codex-node-workflow');
 if (resolve(target) !== resolve(root, 'release/codex-node-workflow')) throw Error('Unexpected release path');
 await rm(target, { recursive: true, force: true });
 await mkdir(target, { recursive: true });
-for (const name of ['.codex-plugin', '.mcp.json', 'skills', 'dist', 'docs', 'README.md', 'README.zh-CN.md', 'SECURITY.md', 'CHANGELOG.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md']) {
+for (const name of ['.codex-plugin', '.mcp.json', 'skills', 'dist', 'docs', 'README.md', 'README.zh-CN.md', 'README.en.md', 'SECURITY.md', 'CHANGELOG.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md']) {
   await cp(join(root, name), join(target, name), { recursive: true });
 }
 const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));

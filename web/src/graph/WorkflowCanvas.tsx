@@ -12,11 +12,14 @@ const minimapColor = (node: Node) => node.selected ? "#cccccc" : "#626262";
 function sameData(a: TurnData, b: TurnData) {
   return Object.keys(a).length === Object.keys(b).length && (Object.keys(b) as Array<keyof TurnData>).every(key => a[key] === b[key]);
 }
-export default function WorkflowCanvas({ graph, layoutRevision, focusRequest, selected, viewport, onSelect, onMove, onViewport, onFork, onArrange, arranging }: { graph: GraphSnapshot; layoutRevision: number; focusRequest?: { id: string }; selected?: string; viewport?: { x: number; y: number; zoom: number }; onSelect(id: string): void; onMove(id: string, x: number, y: number): void; onViewport(x: number, y: number, zoom: number): void; onFork(id: string): void; onArrange(): Promise<void>; arranging: boolean }) {
+export default function WorkflowCanvas({ graph, layoutRevision, focusRequest, selected, viewport, onSelect, onMove, onViewport, onFork, onCheck, onArrange, arranging }: { graph: GraphSnapshot; layoutRevision: number; focusRequest?: { id: string; immediate?: boolean }; selected?: string; viewport?: { x: number; y: number; zoom: number }; onSelect(id: string): void; onMove(id: string, x: number, y: number): void; onViewport(x: number, y: number, zoom: number): void; onFork(id: string): void; onCheck(id: string): void; onArrange(): Promise<void>; arranging: boolean }) {
   const rf = useReactFlow();
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<TurnData>>([]);
   const appliedLayoutRevision = useRef(0);
   const previousGraph = useRef<GraphSnapshot["nodes"]>([]);
+  const checkRef = useRef(onCheck);
+  checkRef.current = onCheck;
+  const check = useCallback((id: string) => checkRef.current(id), []);
   const forkRef = useRef(onFork);
   useEffect(() => { forkRef.current = onFork; }, [onFork]);
   const fork = useCallback((id: string) => forkRef.current(id), []);
@@ -32,7 +35,7 @@ export default function WorkflowCanvas({ graph, layoutRevision, focusRequest, se
       const next = graph.nodes.map((node): Node<TurnData> => {
         const old = byId.get(node.id);
         const serverPosition = serverPositions.get(node.id);
-        const data = { ...node.data, onFork: fork };
+        const data = { ...node.data, onFork: fork, onCheck: check };
         const isSelected = node.id === selected;
         if (!old) return { id: node.id, type: "turn", position: node.position, data, selected: isSelected };
         const unchangedPosition = serverPosition?.x === node.position.x && serverPosition?.y === node.position.y;
@@ -45,7 +48,7 @@ export default function WorkflowCanvas({ graph, layoutRevision, focusRequest, se
       });
       return current.length === next.length && next.every((node, i) => node === current[i]) ? current : next;
     });
-  }, [graph.nodes, layoutRevision, selected, fork, setNodes]);
+  }, [graph.nodes, layoutRevision, selected, fork, check, setNodes]);
   const edges = useMemo<Edge[]>(() => graph.edges.map((edge) => ({ ...edge, style: edgeStyle })), [graph.edges]);
   const handledFocus = useRef<typeof focusRequest>(undefined);
   useEffect(() => {
@@ -56,7 +59,7 @@ export default function WorkflowCanvas({ graph, layoutRevision, focusRequest, se
       if (!rf.viewportInitialized) return;
       handledFocus.current = focusRequest;
       void rf.setCenter(node.position.x + (node.measured?.width ?? 250) / 2,
-        node.position.y + (node.measured?.height ?? 153) / 2, { zoom: rf.getZoom(), duration: 260 });
+        node.position.y + (node.measured?.height ?? 153) / 2, { zoom: rf.getZoom(), duration: focusRequest.immediate ? 0 : 260 });
     });
     return () => cancelAnimationFrame(frame);
   }, [focusRequest, nodes, rf]);

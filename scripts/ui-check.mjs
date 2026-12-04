@@ -12,7 +12,7 @@ try {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   if (!ready) throw Error('Test HTTP server did not become ready');
-  for (const script of ['test/ui_smoke.py', 'test/diagram_smoke.py', 'test/workspace_smoke.py', 'test/composer_smoke.py', 'test/continuation_smoke.py', 'test/desktop_smoke.py']) {
+  for (const script of ['test/ui_smoke.py', 'test/diagram_smoke.py', 'test/workspace_smoke.py', 'test/composer_smoke.py', 'test/continuation_smoke.py', 'test/optimistic_smoke.py', 'test/desktop_smoke.py']) {
     const result = spawnSync(python, [script], { windowsHide: true, stdio: 'inherit' });
     if (result.error) throw result.error;
     if (result.status !== 0) throw Error(`${script} failed (${result.status})`);

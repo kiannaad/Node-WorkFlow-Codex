@@ -1,13 +1,13 @@
 {
   "name": "codex-node-workflow",
-  "version": "0.1.42",
-  "description": "Turn-based node canvas for Codex conversations",
+  "version": "0.1.43",
+  "description": "将 Codex 会话展开为可交互的轮次与分支画布",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
-    "displayName": "Codex Node Workflow",
-    "shortDescription": "View Codex conversations as a branch-aware node canvas",
-    "longDescription": "A local-only canvas for selecting Codex sessions, exploring real turn branches, editing node labels and summaries, and starting new conversation branches.",
+    "displayName": "Node Workflow 节点工作台",
+    "shortDescription": "在本地画布中管理 Codex 会话、续写与分支",
+    "longDescription": "本地会话树工作台：浏览根会话与真实分支，阅读 Markdown 和 Mermaid 回答，引用技能和插件、添加附件，先预览节点再后台创建，支持工作区与模型切换、重命名及归档。",
     "developerName": "kiannaad",
     "category": "Developer Tools",
     "capabilities": [

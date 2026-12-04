@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.43 — 2026-12-04
+
+- 节点提交后先显示本页预览，绘制可见后再读取附件和后台创建；成功替换为真实节点，异常保留提示并支持只读检查结果。
+- 创建请求在服务进程内去重；串行同步选择，保护并发创建和工作区切换，避免旧列表剔除刚新增的选中会话。
+- 浏览器按需加载输入框、回答和审批面板；输入引用符号后才获取技能/插件目录。Desktop 仍保留内联单包兼容方式。
+- 仓库默认 README、GitHub 简介与插件展示简介改为中文；保留英文 README 入口并纠正旧工作区配置说明。
+
+
 ## 0.1.42 — 2026-12-04
 
 - Reuse the same chat when replying from its latest terminal turn. Create a new chat only for historical anchors or an explicitly forced branch.

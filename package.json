@@ -1,6 +1,6 @@
 {
   "name": "codex-node-workflow",
-  "version": "0.1.42",
+  "version": "0.1.43",
   "private": true,
   "type": "module",
   "engines": {
@@ -36,7 +36,7 @@
     "vite": "^7.2.2"
   },
   "license": "MIT",
-  "description": "Local, branch-aware conversation canvas for Codex",
+  "description": "面向 Codex 的本地节点工作台，支持会话树、末尾续写、历史分支与创建预览",
   "repository": {
     "type": "git",
     "url": "https://github.com/kiannaad/Node-WorkFlow-Codex.git"

@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { readFile, realpath, stat, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { extname, join, normalize, dirname, resolve, isAbsolute } from "node:path";
 import { homedir } from "node:os";
@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import type { AppServerClient, Decision } from "./app-server-client.js";
 import type { ApprovalRouter } from "./approval-router.js";
 import { workspaceOptions, rememberWorkspace, codexHome } from "./runtime-config.js";
+import { CreationOperations } from "./creation-operations.js";
 import { ThreadIndex } from "./services/thread-index.js";
 
 const mime: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
@@ -15,6 +16,7 @@ const json = (res: ServerResponse, status: number, value: unknown) => { res.writ
 
 export class WorkbenchServer {
   private server?: ReturnType<typeof createServer>;
+  private creationOperations = new CreationOperations();
   private token = "";
   private port = 0;
   private cwd = "";
@@ -150,14 +152,15 @@ export class WorkbenchServer {
       return { path, image: /\.(png|jpe?g|webp|gif)$/i.test(name) };
     }));
   }
-  private async requireWorkspaceThread(id: string) {
+  private async requireWorkspaceThread(id: string, cwd = this.cwd) {
     const result = await this.app.readThread(id) as { thread?: Record<string, unknown> };
-    if (!result.thread || String(result.thread.cwd || "").toLowerCase() !== this.cwd.toLowerCase()) throw new Error("Session is not in this workspace");
+    if (!result.thread || String(result.thread.cwd || "").toLowerCase() !== cwd.toLowerCase()) throw new Error("Session is not in this workspace");
     return result.thread;
   }
   private async handle(req: IncomingMessage, res: ServerResponse) {
     try {
       if (req.socket.remoteAddress !== "127.0.0.1" && req.socket.remoteAddress !== "::ffff:127.0.0.1" && req.socket.remoteAddress !== "::1") return json(res, 403, { error: "Loopback only" });
+      const requestCwd = this.cwd;
       const url = new URL(req.url || "/", `http://127.0.0.1:${this.port}`);
       res.setHeader("x-content-type-options", "nosniff");
       res.setHeader("referrer-policy", "no-referrer");
@@ -186,6 +189,11 @@ export class WorkbenchServer {
           this.publish({ type: "workspace-changed" });
           return json(res, 200, canvas);
         }
+        const operation = url.pathname.match(/^\/api\/operations\/([a-zA-Z0-9-]+)$/);
+        if (req.method === "GET" && operation) {
+          const result = this.creationOperations.lookup(operation[1]);
+          return json(res, result ? 200 : 404, result || { error: "未找到创建记录；服务可能已重启。请先检查会话列表，不要直接重复提交。" });
+        }
         if (req.method === "GET" && url.pathname === "/api/composer-options") return json(res, 200, { data: await this.app.composerOptions(this.cwd) });
         if (req.method === "GET" && url.pathname === "/api/revision") return json(res, 200, { revision: this.revision, cwd: this.cwd });
         if (req.method === "GET" && url.pathname === "/api/approvals") {
@@ -198,8 +206,8 @@ export class WorkbenchServer {
         if (req.method === "GET" && url.pathname === "/api/threads") return json(res, 200, await this.index.list(this.cwd, url.searchParams.get("archived") === "true", url.searchParams.get("cursor") || undefined, url.searchParams.get("since") || undefined));
         if (req.method === "GET" && url.pathname === "/api/canvas") return json(res, 200, await this.index.canvas(this.cwd));
         if (req.method === "PUT" && url.pathname === "/api/canvas/selection") {
-          const b = await this.body(req); if (!Array.isArray(b.threadIds) || b.threadIds.some((x) => typeof x !== "string")) return json(res, 400, { error: "threadIds must be strings" });
-          return json(res, 200, await this.index.select(this.cwd, b.threadIds as string[]));
+          const b = await this.body(req); if (b.cwd !== undefined && b.cwd !== requestCwd) return json(res, 409, { error: "工作区已切换" }); if (!Array.isArray(b.threadIds) || b.threadIds.some((x) => typeof x !== "string")) return json(res, 400, { error: "threadIds must be strings" });
+          return json(res, 200, await this.index.select(requestCwd, b.threadIds as string[]));
         }
         if (req.method === "PATCH" && url.pathname === "/api/canvas/viewport") {
           const b = await this.body(req); if (![b.x, b.y, b.zoom].every((x) => typeof x === "number")) return json(res, 400, { error: "Viewport requires numeric x, y and zoom" });
@@ -306,18 +314,28 @@ export class WorkbenchServer {
         if (req.method === "POST" && url.pathname === "/api/threads") {
           const b = await this.body(req, 46_000_000); const prompt = (typeof b.prompt === "string" ? b.prompt.trim() : "") || (Array.isArray(b.attachments) && b.attachments.length ? "请查看随附的文件。" : "");
           if (!prompt || prompt.length > 20_000) return json(res, 400, { error: "Prompt must be 1–20,000 characters" });
-          const result = await this.app.startRoot(this.cwd, prompt, typeof b.model === "string" ? b.model : undefined, await this.attachments(b.attachments)); this.index.invalidate(result.threadId); this.publish({ type: "thread-created", ...result }); return json(res, 202, result);
+          if (b.cwd !== undefined && b.cwd !== requestCwd) return json(res, 409, { error: "工作区已切换，请回到原工作区检查任务" });
+          const fingerprint = createHash("sha256").update(JSON.stringify(b)).digest("hex");
+          const result = await this.creationOperations.run(b.requestId, requestCwd, fingerprint, async () => {
+            const result = await this.app.startRoot(requestCwd, prompt, typeof b.model === "string" ? b.model : undefined, await this.attachments(b.attachments));
+            this.index.invalidate(result.threadId); this.publish({ type: "thread-created", ...result }); return result;
+          });
+          return json(res, 202, result);
         }
         const nodeMessage = url.pathname.match(/^\/api\/threads\/([^/]+)\/messages$/);
         if (req.method === "POST" && nodeMessage) {
-          const threadId = decodeURIComponent(nodeMessage[1]); await this.requireWorkspaceThread(threadId);
+          const threadId = decodeURIComponent(nodeMessage[1]); await this.requireWorkspaceThread(threadId, requestCwd);
           const b = await this.body(req, 46_000_000);
           const prompt = (typeof b.prompt === "string" ? b.prompt.trim() : "") || (Array.isArray(b.attachments) && b.attachments.length ? "请查看随附的文件。" : "");
           const turnId = typeof b.turnId === "string" ? b.turnId : "";
           if (!prompt || prompt.length > 20_000 || !turnId || (b.forceFork !== undefined && typeof b.forceFork !== "boolean")) return json(res, 400, { error: "A prompt, anchor turn and valid branch mode are required" });
-          const result = await this.app.sendFromNode(threadId, turnId, prompt, typeof b.model === "string" ? b.model : undefined, await this.attachments(b.attachments), b.forceFork === true);
-          this.index.invalidate(threadId); this.index.invalidate(result.threadId);
-          this.publish({ type: result.action === "continued" ? "thread-updated" : "thread-created", ...result });
+          if (b.cwd !== undefined && b.cwd !== requestCwd) return json(res, 409, { error: "工作区已切换，请回到原工作区检查任务" });
+          const fingerprint = createHash("sha256").update(threadId + JSON.stringify(b)).digest("hex");
+          const result = await this.creationOperations.run(b.requestId, requestCwd, fingerprint, async () => {
+            const result = await this.app.sendFromNode(threadId, turnId, prompt, typeof b.model === "string" ? b.model : undefined, await this.attachments(b.attachments), b.forceFork === true);
+            this.index.invalidate(threadId); this.index.invalidate(result.threadId);
+            this.publish({ type: result.action === "continued" ? "thread-updated" : "thread-created", ...result }); return result;
+          });
           return json(res, 202, result);
         }
         const fork = url.pathname.match(/^\/api\/threads\/([^/]+)\/forks$/);

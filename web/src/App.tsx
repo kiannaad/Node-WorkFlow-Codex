@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { api, embedded } from "./api.js";
 import type { ApprovalEvent, CanvasResponse, GraphNode } from "./types.js";
 import WorkflowCanvas from "./graph/WorkflowCanvas.js";
 import SessionPicker from "./panels/SessionPicker.js";
-import ConversationPanel from "./panels/ConversationPanel.js";
-import Composer from "./panels/Composer.js";
-import ApprovalPanel from "./panels/ApprovalPanel.js";
+import SkeletonContent from "./panels/SkeletonContent.js";
+import { creationRequestId, paintPendingNode, pendingPosition, withPendingCreations, type PendingCreation, type CreationResult } from "./pending-creations.js";
+const ConversationPanel = lazy(() => import("./panels/ConversationPanel.js"));
+const Composer = lazy(() => import("./panels/Composer.js"));
+const ApprovalPanel = lazy(() => import("./panels/ApprovalPanel.js"));
 import LoadingScreen from "./panels/LoadingScreen.js";
 import { readPreference, savePreference } from "./preferences.js";
 
@@ -57,7 +59,16 @@ function Workbench() {
   const [data, setData] = useState<CanvasResponse>(); const [selected, setSelected] = useState(""); const [composer, setComposer] = useState<{ target?: GraphNode; initial?: string; forceFork?: boolean } | null>(null);
   const [approvals, setApprovals] = useState<ApprovalEvent[]>([]); const [status, setStatus] = useState("正在连接"); const [error, setError] = useState(""); const [pickerOpen, setPickerOpen] = useState(true); const [conversationOpen, setConversationOpen] = useState(true);
   const moveTimers = useRef(new Map<string, number>()); const viewportTimer = useRef<number | undefined>(undefined); const refreshTimer = useRef<number | undefined>(undefined);
-  const graph = data?.graph; const node = graph?.nodes.find((n) => n.id === selected); const selectedIds = data?.canvas.threadIds || [];
+  const [creations, setCreations] = useState<PendingCreation[]>([]);
+  const creationsRef = useRef(creations); creationsRef.current = creations;
+  const workspaceRef = useRef(data?.canvas.cwd); workspaceRef.current = data?.canvas.cwd;
+  const selectedRef = useRef(selected); selectedRef.current = selected;
+  const selectedIds = data?.canvas.threadIds || [];
+  const selectionRef = useRef(selectedIds);
+  useEffect(() => { selectionRef.current = selectedIds; }, [data?.canvas.threadIds]);
+  const graph = useMemo(() => withPendingCreations(data?.graph, creations, data?.canvas.cwd), [data?.graph, creations, data?.canvas.cwd]);
+  const node = graph?.nodes.find(n => n.id === selected && !n.data.pending);
+  const selectedCreation = creations.find(task => `pending:${task.id}` === selected && task.cwd === data?.canvas.cwd);
   const [catalog, setCatalog] = useState<Model[]>([]);
   const [catalogError, setCatalogError] = useState("");
   const [chosenModel, setChosenModel] = useState("");
@@ -95,6 +106,12 @@ function Workbench() {
   const arrangingRef = useRef(false);
   const refreshRevision = useRef(0);
   const [layoutRevision, setLayoutRevision] = useState(0);
+  const selectionQueue = useRef<Promise<void>>(Promise.resolve());
+  function enqueueSelection<T>(work: () => Promise<T>): Promise<T> {
+    const next = selectionQueue.current.then(work);
+    selectionQueue.current = next.then(() => undefined, () => undefined);
+    return next;
+  }
   const refreshRequest = useRef<{ revision: number; promise: Promise<void> } | undefined>(undefined);
   const refresh = useCallback(async (throwError = false) => {
     if (arrangingRef.current) { queuedRefresh.current = true; return; }
@@ -107,7 +124,7 @@ function Workbench() {
         const next = await api<CanvasResponse>("/api/canvas");
         if (revision !== refreshRevision.current || arrangingRef.current) return;
         setData(next); setStatus("已连接"); setError("");
-        setSelected(id => next.graph.nodes.some(n => n.id === id) ? id : "");
+        setSelected(id => next.graph.nodes.some(n => n.id === id) || id.startsWith("pending:") ? id : "");
       } catch (error) {
         if (revision !== refreshRevision.current) return;
         setError(error instanceof Error ? error.message : "读取画布失败"); setStatus("连接异常");
@@ -164,25 +181,66 @@ function Workbench() {
     } catch { if (!controller.signal.aborted) setStatus("事件通道断开"); } })(); return () => controller.abort();
   }, [refresh]);
   useEffect(() => { const reload = () => { void refresh(); }; window.addEventListener("workflow-external-changed", reload); return () => window.removeEventListener("workflow-external-changed", reload); }, [refresh]);
-  const [focusRequest, setFocusRequest] = useState<{ id: string }>();
-  async function changeSelectionWork(ids: string[], focusRoot?: string) { const operation = loadingOperation.current; refreshRevision.current++; const result = await api<CanvasResponse>("/api/canvas/selection", { method: "PUT", body: JSON.stringify({ threadIds: ids }) }); if (operation !== loadingOperation.current) return; refreshRevision.current++; setData(result); setSelected("");
+  const [focusRequest, setFocusRequest] = useState<{ id: string; immediate?: boolean }>();
+  async function changeSelectionWork(ids: string[], focusRoot?: string) { const operation = loadingOperation.current; refreshRevision.current++; const result = await enqueueSelection(async () => { const result = await api<CanvasResponse>("/api/canvas/selection", { method: "PUT", body: JSON.stringify({ threadIds: ids, cwd: workspaceRef.current }) }); selectionRef.current = result.canvas.threadIds; return result; }); if (operation !== loadingOperation.current) return; refreshRevision.current++; setData(result); setSelected("");
     const first = result.graph.nodes.find((node) => node.data.threadId === focusRoot && node.data.turnIndex === 0);
     setFocusRequest(first ? { id: first.id } : undefined);
   }
   async function changeSelection(ids: string[], focusRoot?: string) { return foreground("正在读取所选会话树…", () => changeSelectionWork(ids, focusRoot)); }
-  const move = useCallback((id: string, x: number, y: number) => { const prev = moveTimers.current.get(id); if (prev) clearTimeout(prev); moveTimers.current.set(id, window.setTimeout(() => { void api(`/api/canvas/nodes/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ position: { x, y } }) }); }, 250)); }, []);
+  const move = useCallback((id: string, x: number, y: number) => { if (id.startsWith("pending:")) { setCreations(tasks => tasks.map(task => `pending:${task.id}` === id ? { ...task, position: { x, y } } : task)); return; } const prev = moveTimers.current.get(id); if (prev) clearTimeout(prev); moveTimers.current.set(id, window.setTimeout(() => { void api(`/api/canvas/nodes/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ position: { x, y } }) }); }, 250)); }, []);
   const saveViewport = useCallback((x: number, y: number, zoom: number) => { if (viewportTimer.current) clearTimeout(viewportTimer.current); viewportTimer.current = window.setTimeout(() => void api("/api/canvas/viewport", { method: "PATCH", body: JSON.stringify({ x, y, zoom }) }), 400); }, []);
   const [rootRevision, setRootRevision] = useState(0);
+  function updateCreation(id: string, patch: Partial<PendingCreation>) { setCreations(tasks => tasks.map(task => task.id === id ? { ...task, ...patch } : task)); }
+  async function syncCreation(task: PendingCreation, result: CreationResult) {
+    updateCreation(task.id, { stage: "syncing", result, error: undefined });
+    setRootRevision(value => value + 1);
+    if (workspaceRef.current !== task.cwd) return;
+    refreshRevision.current++;
+    const next = await enqueueSelection(async () => {
+      if (workspaceRef.current !== task.cwd) throw new Error("请回到原工作区同步创建结果");
+      const next = await api<CanvasResponse>("/api/canvas/selection", { method: "PUT", body: JSON.stringify({ cwd: task.cwd, threadIds: [...new Set([...selectionRef.current, result.threadId])] }) });
+      if (workspaceRef.current === task.cwd) selectionRef.current = next.canvas.threadIds;
+      return next;
+    });
+    if (workspaceRef.current !== task.cwd) return;
+    if (!next.graph.nodes.some(n => n.id === result.turnId)) throw new Error("对话已创建，节点尚未同步，请检查结果；不会重复创建。");
+    refreshRevision.current++; setData(next);
+    setCreations(tasks => tasks.filter(item => item.id !== task.id));
+    if (selectedRef.current === `pending:${task.id}`) { setSelected(result.turnId); setFocusRequest({ id: result.turnId }); }
+    setStatus(result.action === "continued" ? "已在原会话继续回复" : "新会话已启动");
+  }
+  async function checkCreation(id: string) {
+    const task = creationsRef.current.find(task => `pending:${task.id}` === id);
+    if (!task) return;
+    try {
+      const operation = task.result ? { status: "completed", result: task.result } : await api<{ status: string; result?: CreationResult; error?: string }>(`/api/operations/${task.id}`);
+      if (operation.status === "completed" && operation.result) await syncCreation(task, operation.result);
+      else updateCreation(task.id, { stage: "error", error: operation.status === "pending" ? "后台仍在处理，请稍后再次检查；无需重复发送。" : operation.error || "创建未完成，请先检查会话列表。" });
+    } catch (e) { updateCreation(task.id, { stage: "error", error: e instanceof Error ? e.message : "检查失败" }); }
+  }
+  useEffect(() => {
+    for (const task of creationsRef.current) if (task.cwd === data?.canvas.cwd && task.result) void checkCreation(`pending:${task.id}`);
+  }, [data?.canvas.cwd]);
+  async function processCreation(task: PendingCreation) {
+    try {
+      // Give React and the canvas a paint before reading files or dispatching MCP work.
+      await paintPendingNode(task.id);
+      updateCreation(task.id, { stage: "creating" });
+      const attachments = await Promise.all(task.files.map(file => new Promise<{ name: string; data: string }>((resolve, reject) => {
+        const reader = new FileReader(); reader.onerror = () => reject(new Error("无法读取附件：" + file.name));
+        reader.onload = () => resolve({ name: file.name, data: String(reader.result).split(",")[1] || "" }); reader.readAsDataURL(file);
+      })));
+      const path = task.target ? `/api/threads/${encodeURIComponent(task.target.data.threadId)}/messages` : "/api/threads";
+      const result = await api<CreationResult>(path, { method: "POST", body: JSON.stringify({ requestId: task.id, cwd: task.cwd, turnId: task.target?.id, prompt: task.prompt, model: task.model, attachments, forceFork: task.forceFork }) });
+      await syncCreation(task, result);
+    } catch (e) { updateCreation(task.id, { stage: "error", error: (e instanceof Error ? e.message : "创建结果未确认") + "；可检查结果，避免重复提交。" }); }
+  }
   async function submit(prompt: string, target?: GraphNode, files: File[] = [], forceFork = false) {
-    const attachments = await Promise.all(files.map((file) => new Promise<{ name: string; data: string }>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error("无法读取附件：" + file.name));
-      reader.onload = () => resolve({ name: file.name, data: String(reader.result).split(",")[1] || "" });
-      reader.readAsDataURL(file);
-    })));
-    const model = catalog.some((entry) => entry.model === chosenModel) ? chosenModel : undefined;
-    const result = target ? await api<{ threadId: string; action?: string }>(`/api/threads/${encodeURIComponent(target.data.threadId)}/messages`, { method: "POST", body: JSON.stringify({ turnId: target.id, prompt, model, attachments, forceFork }) }) : await api<{ threadId: string; action?: string }>("/api/threads", { method: "POST", body: JSON.stringify({ prompt, model, attachments }) });
-    await changeSelection(target ? [...new Set([...selectedIds, result.threadId])] : [result.threadId]); setRootRevision((value) => value + 1); setStatus(result.action === "continued" ? "已在原会话继续回复" : "新会话已启动");
+    const cwd = data?.canvas.cwd;
+    if (!cwd || !graph) throw new Error("工作区尚未准备好，请稍后发送");
+    const task: PendingCreation = { id: creationRequestId(), cwd, prompt, target, files, forceFork, stage: "queued", position: pendingPosition(graph, target), model: catalog.some(entry => entry.model === chosenModel) ? chosenModel : undefined };
+    setCreations(tasks => [...tasks, task]); setSelected(`pending:${task.id}`); setFocusRequest({ id: `pending:${task.id}`, immediate: true });
+    void processCreation(task);
   }
   async function decide(id: string, decision: string, extra: Record<string, unknown> = {}) { await api(`/api/approvals/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ decision, ...extra }) }); }
   const [arranging, setArranging] = useState(false);
@@ -238,8 +296,8 @@ function Workbench() {
   return <main className="app-shell"><header className="topbar"><div className="workbench-title">Node Workflow</div><div className="top-actions"><select className="workspace-switch" onFocus={() => void loadWorkspaces()} onPointerDown={() => void loadWorkspaces()} aria-label="切换工作区" disabled={switching || !workspaces.length} value={workspaces.find((item) => item.cwd.toLowerCase() === data?.canvas.cwd.toLowerCase())?.cwd || ""} onChange={(event) => void switchWorkspace(event.target.value)}><option value="">切换工作区</option>{workspaces.map(({ cwd, name }) => <option key={cwd} title={cwd} value={cwd}>{name}</option>)}</select><label className="model-picker">模型 <select value={catalog.some((entry) => entry.model === chosenModel) ? chosenModel : ""} onChange={(e) => { setChosenModel(e.target.value); if (preferenceKey) savePreference(preferenceKey, e.target.value); }}><option value="">{catalogError ? "模型列表加载失败" : "使用默认模型"}</option>{catalog.map((entry) => <option key={entry.model} value={entry.model}>{entry.displayName || entry.model}</option>)}</select></label><span className={`connection ${status === "已连接" ? "online" : ""}`}><i />{status}</span><button className="new-root" onClick={() => setComposer({})}><span>＋</span> 新建根会话</button></div></header>
     <div className="workspace"><div className={`left-column ${pickerOpen ? "" : "collapsed"}`}>{pickerOpen && <SidebarGrip side="left" />}{pickerOpen && <SessionPicker workspacePending={switching} selectedThreadId={node?.data.threadId} selected={selectedIds} revision={rootRevision} onChange={changeSelection} onRenamed={refresh} />}<button className="collapse-picker" onClick={() => setPickerOpen(!pickerOpen)} aria-expanded={pickerOpen} aria-label={pickerOpen ? "收起会话栏" : "展开会话栏"} title={pickerOpen ? "收起会话栏" : "展开会话栏"}>{pickerOpen ? "‹" : "›"}</button></div>
       <section className="center-column"><div className="canvas-toolbar"><div><h1>对话地图 <small>{graph?.nodes.length || 0} 个节点</small></h1></div><div className="toolbar-tools"><span className="branch-legend"><i />真实分支</span><span className="line-legend" /><button onClick={() => void refresh()} title="刷新">↻</button></div></div>{graph?.uncertain.length ? <div className="notice">有 {graph.uncertain.length} 个会话的祖先关系无法确认，已作为独立根显示。</div> : null}{error && <div className="notice error">{error}</div>}
-        <div className="canvas-area">{graph ? <WorkflowCanvas layoutRevision={layoutRevision} focusRequest={focusRequest} graph={graph} selected={selected} viewport={data?.canvas.viewport} onSelect={setSelected} onMove={move} onViewport={saveViewport} onFork={onFork} onArrange={arrange} arranging={arranging} /> : <div className="loading canvas-loading">正在读取会话…</div>}{graph && !graph.nodes.length && !loading && <div className="canvas-empty"><div className="empty-symbol">✳</div><h2>先选几段对话</h2><p>从左侧加入会话，或开启一个新的根会话。</p><button className="primary-button" onClick={() => setComposer({})}>开启新方向 ↗</button></div>}{loading && <LoadingScreen phase={loading.phase} error={loading.error} onRetry={() => retryLoading.current()} />}</div>
-      </section><aside className={`right-column ${conversationOpen ? "" : "collapsed"}`}>{conversationOpen && <SidebarGrip side="right" />}{conversationOpen && <div className="thread-model"><select aria-label="当前会话后续模型" value={threadModel} onChange={(e) => setModelsByThread((previous) => ({ ...previous, [threadId || ""]: e.target.value }))} disabled={savingModel || !threadId}><option value="">选择后续回复模型</option>{threadModels.map((entry) => <option key={entry.model} value={entry.model}>{entry.displayName || entry.model}</option>)}</select><button disabled={!threadId || !threadModel || savingModel} onClick={() => void applyModel()}>应用到当前会话</button>{modelFeedback && <small role="status">{modelFeedback}</small>}</div>}{conversationOpen && <ConversationPanel pending={Boolean(loading && !loading.error)} node={node} onSave={async (id, patch) => { await api(`/api/canvas/nodes/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }); await refresh(); }} onEditPrompt={(n, prompt) => setComposer({ target: n.data.turnIndex > 0 ? graph?.nodes.find((x) => x.data.threadId === n.data.threadId && x.data.turnIndex === n.data.turnIndex - 1) : undefined, initial: prompt, forceFork: true })} />}<button className="collapse-conversation" onClick={() => setConversationOpen(!conversationOpen)} aria-expanded={conversationOpen} aria-label={conversationOpen ? "收起对话栏" : "展开对话栏"} title={conversationOpen ? "收起对话栏" : "展开对话栏"}>{conversationOpen ? "›" : "‹"}</button></aside>
-    </div><ApprovalPanel approvals={approvals} onDecide={(id, decision, extra) => void decide(id, decision, extra)} />{composer && <Composer target={composer.target} initial={composer.initial} initialForceFork={composer.forceFork} onClose={() => setComposer(null)} onSubmit={submit} />}</main>;
+        <div className="canvas-area">{graph ? <WorkflowCanvas layoutRevision={layoutRevision} focusRequest={focusRequest} graph={graph} selected={selected} viewport={data?.canvas.viewport} onSelect={setSelected} onMove={move} onViewport={saveViewport} onFork={onFork} onCheck={id => void checkCreation(id)} onArrange={arrange} arranging={arranging} /> : <div className="loading canvas-loading">正在读取会话…</div>}{graph && !graph.nodes.length && !loading && <div className="canvas-empty"><div className="empty-symbol">✳</div><h2>先选几段对话</h2><p>从左侧加入会话，或开启一个新的根会话。</p><button className="primary-button" onClick={() => setComposer({})}>开启新方向 ↗</button></div>}{loading && <LoadingScreen phase={loading.phase} error={loading.error} onRetry={() => retryLoading.current()} />}</div>
+      </section><aside className={`right-column ${conversationOpen ? "" : "collapsed"}`}>{conversationOpen && <SidebarGrip side="right" />}{conversationOpen && <div className="thread-model"><select aria-label="当前会话后续模型" value={threadModel} onChange={(e) => setModelsByThread((previous) => ({ ...previous, [threadId || ""]: e.target.value }))} disabled={savingModel || !threadId}><option value="">选择后续回复模型</option>{threadModels.map((entry) => <option key={entry.model} value={entry.model}>{entry.displayName || entry.model}</option>)}</select><button disabled={!threadId || !threadModel || savingModel} onClick={() => void applyModel()}>应用到当前会话</button>{modelFeedback && <small role="status">{modelFeedback}</small>}</div>}{conversationOpen && (node ? <Suspense fallback={<aside className="conversation-panel"><SkeletonContent loading kind="answer"><div /></SkeletonContent></aside>}><ConversationPanel pending={Boolean(loading && !loading.error)} node={node} onSave={async (id, patch) => { await api(`/api/canvas/nodes/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }); await refresh(); }} onEditPrompt={(n, prompt) => setComposer({ target: n.data.turnIndex > 0 ? graph?.nodes.find((x) => x.data.threadId === n.data.threadId && x.data.turnIndex === n.data.turnIndex - 1) : undefined, initial: prompt, forceFork: true })} /></Suspense> : <aside className="conversation-panel"><header className="conversation-head"><div><small>当前轮次最终回答</small><h2>{selectedCreation ? "节点创建进度" : "回答预览"}</h2></div><span className="turn-pill">未选择</span></header><div className="conversation-actions"><button disabled>修改提问并另开分支</button><span>原始历史只读</span></div><details className="node-edit"><summary>编辑节点标题与回答摘要</summary></details><SkeletonContent loading={Boolean(loading && !loading.error)} kind="answer"><div className="conversation-empty">{selectedCreation ? <><p>{selectedCreation.prompt || "附件消息"}</p>{selectedCreation.files.length > 0 && <small>{selectedCreation.files.map(file => file.name).join("、")}</small>}<p role="status">{selectedCreation.error || (selectedCreation.stage === "syncing" ? "对话已创建，正在同步节点…" : "已在画布预览，正在后台创建…")}</p>{(selectedCreation.stage === "error" || selectedCreation.stage === "syncing") && <button onClick={() => void checkCreation(`pending:${selectedCreation.id}`)}>检查结果</button>}<small>草稿暂存在本页。刷新前请先确认创建结果。</small>{selectedCreation.stage === "error" && <button title="仅隐藏本页提示，不会删除或停止真实对话" onClick={() => { setCreations(tasks => tasks.filter(task => task.id !== selectedCreation.id)); setSelected(""); }}>隐藏提示</button>}</> : <><h3>选中一个对话节点</h3><p>回答会在这里按需加载。</p></>}</div></SkeletonContent></aside>)}<button className="collapse-conversation" onClick={() => setConversationOpen(!conversationOpen)} aria-expanded={conversationOpen} aria-label={conversationOpen ? "收起对话栏" : "展开对话栏"} title={conversationOpen ? "收起对话栏" : "展开对话栏"}>{conversationOpen ? "›" : "‹"}</button></aside>
+    </div>{approvals.length > 0 && <Suspense fallback={<div role="status">正在加载审批…</div>}><ApprovalPanel approvals={approvals} onDecide={(id, decision, extra) => void decide(id, decision, extra)} /></Suspense>}{composer && <Suspense fallback={<div className="modal-scrim"><section className="composer-modal" role="status">正在打开输入框…</section></div>}><Composer target={composer.target} initial={composer.initial} initialForceFork={composer.forceFork} onClose={() => setComposer(null)} onSubmit={submit} /></Suspense>}</main>;
 }
 export default function App() { return <ReactFlowProvider><Workbench /></ReactFlowProvider>; }

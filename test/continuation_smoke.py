@@ -25,6 +25,9 @@ with sync_playwright() as p:
         page.get_by_role('combobox',name='提问标题与发送内容').fill('继续 TypeScript 练习')
         page.get_by_role('button',name=re.compile('^发送')).click()
         expect(page.locator('.composer-modal')).to_have_count(0)
+        for _ in range(100):
+            if len(sent) >= (2 if force else 1):break
+            page.wait_for_timeout(20)
         assert sent[-1]['forceFork']==force and sent[-1]['turnId']=='t1'
     assert len(sent)==2
     print('PASS node sends use continuation endpoint by default; explicit branch mode is transmitted without changing original anchor')

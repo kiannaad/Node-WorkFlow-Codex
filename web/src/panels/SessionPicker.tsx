@@ -109,6 +109,7 @@ export default function SessionPicker({ workspacePending = false, selected, sele
       if (stopped || running) return;
       if (timer) clearTimeout(timer);
       running = true;
+      const selectedAtStart = new Set(selectionRef.current.selected);
       try {
         const previouslyLoaded = Boolean(listRevision);
         const active = await pages(false);
@@ -117,7 +118,7 @@ export default function SessionPicker({ workspacePending = false, selected, sele
         const next = groupThreads(active);
         const activeIds = new Set(active.map(thread => thread.id));
         const selection = selectionRef.current;
-        const remaining = selection.selected.filter(id => activeIds.has(id));
+        const remaining = selection.selected.filter(id => !selectedAtStart.has(id) || activeIds.has(id));
         if (!selection.busy && remaining.length !== selection.selected.length) {
           await selection.onChange(remaining);
           if (stopped) return;

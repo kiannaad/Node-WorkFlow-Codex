@@ -4,14 +4,17 @@ import { findComposerEntry, type ComposerEntry } from "../../../server/src/compo
 import "../command-input.css";
 
 export default function CommandInput({ value, onChange, busy, onSend }: { value: string; onChange(value: string): void; busy: boolean; onSend(): void }) {
+  const [activated, setActivated] = useState(false);
+  useEffect(() => { if (/(?:^|\s)[/@]/u.test(value)) setActivated(true); }, [value]);
   const [entries, setEntries] = useState<ComposerEntry[]>([]), [loading, setLoading] = useState(true), [error, setError] = useState("");
   const [caret, setCaret] = useState(value.length), [dismissed, setDismissed] = useState(false), [active, setActive] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null), mirror = useRef<HTMLPreElement>(null), popup = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (!activated) return;
     const controller = new AbortController();
     void api<{data: ComposerEntry[]}>("/api/composer-options", { signal: controller.signal }).then(result => setEntries(result.data)).catch(e => { if (!controller.signal.aborted) setError(e.message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, []);
+  }, [activated]);
   const query = useMemo(() => /(?:^|\s)([/@])([\p{L}\p{N}_:.-]*)$/u.exec(value.slice(0, caret)), [value, caret]);
   const options = useMemo(() => query ? entries.filter(entry => (query[1] === "/" ? entry.kind === "skill" : findComposerEntry(entry.name, "@", entries)?.id === entry.id) && `${entry.name} ${entry.label} ${entry.description}`.toLowerCase().includes(query[2].toLowerCase())) : [], [entries, query]);
   const open = Boolean(query && !dismissed && !busy);

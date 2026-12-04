@@ -1,7 +1,7 @@
 {
   "name": "node-workflow",
   "version": "1.0.0",
-  "description": "Local conversation trees for Codex",
+  "description": "Codex 本地会话树与节点工作台",
   "owner": {
     "name": "kiannaad"
   },
@@ -12,8 +12,8 @@
         "source": "local",
         "path": "./release/codex-node-workflow"
       },
-      "version": "0.1.42",
-      "description": "A local, branch-aware Codex conversation canvas"
+      "version": "0.1.43",
+      "description": "以树状画布管理 Codex 会话、续写与分支"
     }
   ]
 }
