@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import { EventEmitter } from "node:events";
 import { open } from "node:fs/promises";
 import { extname, isAbsolute } from "node:path";
+import { composerCatalog, composerReferences } from "./composer-catalog.js";
 import { ReadCache } from "./services/read-cache.js";
 
 type RpcResponse = { id: string | number; result?: unknown; error?: { code?: number; message?: string; data?: unknown } };
@@ -11,6 +12,11 @@ export type ApprovalRequest = { id: string | number; method: string; params: Rec
 export type Decision = "accept" | "acceptForSession" | "decline" | "cancel";
 
 export class AppServerClient extends EventEmitter {
+  private composerCache = new ReadCache<Awaited<ReturnType<typeof composerCatalog>>>(16);
+  async composerOptions(cwd: string) {
+    await this.start();
+    return this.composerCache.get(cwd.toLowerCase(), 30000, () => composerCatalog(this, cwd));
+  }
   private modelCatalog = new ReadCache<Array<{ model: string; displayName: string }>>(16);
   private threadHeaders = new ReadCache<{ thread: Record<string, unknown> }>(256);
   private child?: ChildProcessWithoutNullStreams;
@@ -38,14 +44,14 @@ export class AppServerClient extends EventEmitter {
       child.stderr.on("data", (data: Buffer) => { this.stderrTail = (this.stderrTail + data.toString("utf8")).slice(-2000); });
       createInterface({ input: child.stdout }).on("line", (line) => this.handleLine(line));
       child.on("exit", (code, signal) => {
-        this.threadHeaders.clear(); this.modelCatalog.clear();
+        this.threadHeaders.clear(); this.modelCatalog.clear(); this.composerCache.clear();
         const error = new Error(`Codex App Server exited (${code ?? signal ?? "unknown"})${this.stderrTail.trim() ? `: ${this.stderrTail.trim().slice(-1200)}` : ""}`);
         for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(error); }
         this.pending.clear();
         this.emit("disconnected", error.message);
       });
       void this.request("initialize", {
-        clientInfo: { name: "codex-node-workflow", title: "Codex Node Workflow", version: "0.1.40" },
+        clientInfo: { name: "codex-node-workflow", title: "Codex Node Workflow", version: "0.1.41" },
         capabilities: { experimentalApi: true, requiredHumanApproval: true, requestAttestation: false },
       }).then(() => {
         this.notify("initialized", {});
@@ -63,6 +69,7 @@ export class AppServerClient extends EventEmitter {
       return;
     }
     if ("method" in message) {
+      if (["skills/changed", "plugin/changed"].includes(String(message.method))) this.composerCache.clear();
       const params = (message.params ?? {}) as Record<string, unknown>;
       const thread = params.thread as Record<string, unknown> | undefined;
       const id = params.threadId ?? thread?.id;
@@ -191,14 +198,20 @@ export class AppServerClient extends EventEmitter {
   }
   async startRoot(cwd: string, prompt: string, model?: string, attachments: Array<{ path: string; image: boolean }> = []) {
     await this.start();
+    const references = /(?:^|\s)[/@][\p{L}\p{N}_]/u.test(prompt) ? composerReferences(prompt, await this.composerOptions(cwd)) : [];
     const started = await this.request<{ thread: { id: string } }>("thread/start", { cwd, model });
-    const turn = await this.request<{ turn: { id: string } }>("turn/start", { threadId: started.thread.id, cwd, input: this.input(prompt, attachments), model });
+    const turn = await this.request<{ turn: { id: string } }>("turn/start", { threadId: started.thread.id, cwd, input: [...this.input(prompt, attachments), ...references], model });
     return { threadId: started.thread.id, turnId: turn.turn.id };
   }
   async forkAt(threadId: string, lastTurnId: string, prompt: string, model?: string, attachments: Array<{ path: string; image: boolean }> = []) {
     await this.start();
+    let references: ReturnType<typeof composerReferences> = [];
+    if (/(?:^|\s)[/@][\p{L}\p{N}_]/u.test(prompt)) {
+      const original = await this.readThread(threadId);
+      references = composerReferences(prompt, await this.composerOptions(String(original.thread.cwd || "")));
+    }
     const fork = await this.request<{ thread: { id: string } }>("thread/fork", { threadId, lastTurnId, excludeTurns: true, model });
-    const turn = await this.request<{ turn: { id: string } }>("turn/start", { threadId: fork.thread.id, input: this.input(prompt, attachments), model });
+    const turn = await this.request<{ turn: { id: string } }>("turn/start", { threadId: fork.thread.id, input: [...this.input(prompt, attachments), ...references], model });
     return { threadId: fork.thread.id, turnId: turn.turn.id };
   }
   respondToApproval(id: string | number, method: string, decision: Decision, extra?: Record<string, unknown>, params: Record<string, unknown> = {}): void {
@@ -210,7 +223,7 @@ export class AppServerClient extends EventEmitter {
   close(): Promise<void> {
     if (this.closePromise) return this.closePromise;
     this.closing = true;
-    this.threadHeaders.clear(); this.modelCatalog.clear();
+    this.threadHeaders.clear(); this.modelCatalog.clear(); this.composerCache.clear();
     for (const request of this.pending.values()) { clearTimeout(request.timer); request.reject(new Error("Codex App Server is closing")); }
     this.pending.clear();
     const child = this.child;

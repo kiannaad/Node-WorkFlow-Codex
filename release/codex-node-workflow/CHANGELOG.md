@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.41 — 2026-12-04
+
+- Add a scrollable composer suggestion list: slash selects skills, at-sign selects enabled plugins or skills, with filtering, arrow navigation, Enter/Tab insertion and Escape/outside dismissal.
+- Highlight recognized skill/plugin references while editing; send native skill/mention inputs for root and fork turns, retaining attachment input.
+- Use workspace-scoped native skills/list and plugin/list with a short cache. Resolve references before creating chats; plain messages do not query catalogs.
+- Desktop-only interface commands are not represented as executable model instructions. Highlighting confirms recognition, not execution.
+
+
 ## 0.1.40 — 2026-12-04
 
 - Stop embedded host calls and release pending requests on pagehide or host resource teardown; honor cancellation during initialization and tool calls.

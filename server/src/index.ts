@@ -10,7 +10,7 @@ import { WorkbenchServer } from "./http-server.js";
 import { initialWorkspace } from "./runtime-config.js";
 import { fileURLToPath } from "node:url";
 
-const server = new McpServer({ name: "codex-node-workflow", version: "0.1.40" });
+const server = new McpServer({ name: "codex-node-workflow", version: "0.1.41" });
 const app = new AppServerClient();
 const approvals = new ApprovalRouter(app);
 const workbenches = new Map<string, WorkbenchServer>();
@@ -39,7 +39,7 @@ server.registerTool("open_node_workflow", {
   return { content: [{ type: "text", text: `Node workflow opened for ${result.workspace}: ${result.url}` }] };
 });
 
-const desktopUri = "ui://node-workflow/desktop-v0.1.40.html";
+const desktopUri = "ui://node-workflow/desktop-v0.1.41.html";
 let desktopWorkbench: Promise<WorkbenchServer> | undefined;
 function getDesktopWorkbench() {
   return desktopWorkbench ??= (async () => {
@@ -74,7 +74,7 @@ server.registerResource("node-workflow-desktop", desktopUri, {
   mimeType: "text/html;profile=mcp-app",
 }, () => readDesktopResource(desktopUri));
 // Desktop can retain the last successful tool metadata while the plugin is upgraded.
-for (const version of ["0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.39"]) {
+for (const version of ["0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.39", "0.1.40"]) {
   const uri = `ui://node-workflow/desktop-v${version}.html`;
   server.registerResource(`node-workflow-desktop-compat-${version}`, uri, {
     mimeType: "text/html;profile=mcp-app",

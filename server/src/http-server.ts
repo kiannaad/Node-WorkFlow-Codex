@@ -186,6 +186,7 @@ export class WorkbenchServer {
           this.publish({ type: "workspace-changed" });
           return json(res, 200, canvas);
         }
+        if (req.method === "GET" && url.pathname === "/api/composer-options") return json(res, 200, { data: await this.app.composerOptions(this.cwd) });
         if (req.method === "GET" && url.pathname === "/api/revision") return json(res, 200, { revision: this.revision, cwd: this.cwd });
         if (req.method === "GET" && url.pathname === "/api/approvals") {
           const pending = await Promise.all(this.approvals.list().map(async (a) => {
