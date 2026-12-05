@@ -64,6 +64,9 @@ button { color:inherit; cursor:pointer; }
 .canvas-toolbar h1 small { margin-left:8px;padding:4px 6px;border:1px solid #33353e;border-radius:5px;color:#90929d;font:9px 'DM Mono',monospace;letter-spacing:0;vertical-align:3px; }
 .toolbar-tools { display:flex;align-items:center;gap:12px;color:#92949f;font-size:10px; }
 .toolbar-tools button { width:27px;height:27px;border:1px solid #33353f;border-radius:7px;background:#1a1b21;color:#bbb8d5;font-size:17px; }
+.toolbar-tools .title-mode-help { position:relative;font-size:14px;font-weight:700;cursor:help; }
+.title-mode-help::after { content:attr(data-tooltip);position:absolute;z-index:30;top:calc(100% + 8px);right:0;width:min(320px,calc(100vw - 40px));padding:12px 14px;border:1px solid #4b4b54;border-radius:9px;background:#292930;color:#ececf0;box-shadow:0 8px 24px #0008;text-align:left;white-space:normal;font:12px/1.6 system-ui,sans-serif;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .15s ease,visibility .15s ease; }
+.title-mode-help:hover::after,.title-mode-help:focus-visible::after { opacity:1;visibility:visible; }
 .branch-legend { display:flex;align-items:center;gap:6px; }
 .branch-legend i { width:6px;height:6px;border-radius:50%;background:#a99ee8; }
 .line-legend { height:1px;width:21px;background:#606373; }

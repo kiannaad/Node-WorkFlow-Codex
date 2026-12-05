@@ -1,4 +1,4 @@
-import os
+import os,re
 from pathlib import Path
 Path("test-results").mkdir(exist_ok=True)
 from playwright.sync_api import sync_playwright, expect
@@ -7,8 +7,7 @@ with sync_playwright() as p:
     page=browser.new_page(viewport={'width':1440,'height':900})
     pending=[]
     nodes=[{'id':f't{i}','type':'turn','position':{'x':60+(i-1)*300,'y':100},'data':{'title':f'节点{i}','summary':'摘要','originalPrompt':'问题','threadId':'root','threadTitle':'会话标题','status':'completed','turnIndex':i-1,'structural':False}} for i in [1,2]]
-    nodes[0]['data']['generatedTitle']='精准解释节点一'
-    canvas={'canvas':{'cwd':'D:\\test','threadIds':['root'],'viewport':{'x':0,'y':0,'zoom':1}},'graph':{'nodes':nodes,'edges':[],'uncertain':[]}}
+    canvas={'canvas':{'cwd':'D:\\test','threadIds':['root'],'viewport':{'x':0,'y':0,'zoom':1}},'graph':{'nodes':nodes,'edges':[{'id':'turn:t1:t2','source':'t1','target':'t2','type':'smoothstep'}],'uncertain':[]}}
     def api(route):
         u=route.request.url
         if '/api/events' in u:route.fulfill(body='',content_type='text/event-stream');return
@@ -52,8 +51,8 @@ with sync_playwright() as p:
     expect(page.locator('.final-answer h2')).to_have_text('第一条回答')
     expect(page.locator('.conversation-head h2')).to_have_text('节点1')
     page.get_by_role('button',name='切换节点标题模式').click()
-    expect(page.locator('.turn-card').first.locator('h3')).to_have_text('精准解释节点一')
-    expect(page.locator('.conversation-head h2')).to_have_text('精准解释节点一')
+    expect(page.locator('.turn-card').first.locator('h3')).to_have_text('节点1')
+    expect(page.locator('.conversation-head h2')).to_have_text('节点1')
     page.get_by_role('button',name='切换节点标题模式').click()
     expect(page.locator('.conversation-head h2')).to_have_text('节点1')
     expect(page.locator('.right-column .skeleton-cover.is-leaving')).to_have_count(1)
@@ -67,6 +66,15 @@ with sync_playwright() as p:
     assert overlay.count()==0
     resolve('/answer',{'data':[{'turnId':'t2','item':{'type':'agentMessage','phase':'final_answer','text':'第二条回答'}}]})
     expect(page.locator('.final-answer')).to_have_text('第二条回答')
+    page.get_by_role('button',name='测试根会话').click(button='right')
+    page.get_by_role('menuitem',name='定位根会话（尾部）').click()
+    expect(page.locator('.turn-card').nth(1)).to_have_class(re.compile(r'\bselected\b'))
+    page.get_by_role('button',name='测试根会话').click(button='right')
+    page.get_by_role('menuitem',name='定位头部节点').click()
+    expect(page.locator('.turn-card').first).to_have_class(re.compile(r'\bselected\b'))
+    expect(page.get_by_role('button',name='标题模式说明')).to_have_attribute('data-tooltip',re.compile('已有节点不会更改.*'))
+    page.get_by_role('button',name='标题模式说明').hover()
+    page.wait_for_function("getComputedStyle(document.querySelector('.title-mode-help'),'::after').opacity === '1'")
     page.get_by_role('combobox',name='切换工作区').select_option('D:\\other')
     expect(overlay).to_be_visible();confined()
     expect(page.locator('.skeleton-host.list[aria-busy=true]')).to_be_visible()

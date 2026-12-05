@@ -2,7 +2,7 @@ import type { CanvasState } from "./canvas-store.js";
 
 export type Turn = { id: string; status: string; items?: Array<Record<string, unknown>>; startedAt?: number | null; completedAt?: number | null };
 export type ThreadSnapshot = { id: string; name?: string | null; preview?: string; cwd?: string; forkedFromId?: string | null; sessionId?: string; turns: Turn[] };
-export type GraphNode = { id: string; type: "turn"; position: { x: number; y: number }; data: { title: string; generatedTitle?: string; originalPrompt: string; summary: string; threadId: string; threadTitle: string; rootName?: string; status: string; structural: boolean; turnIndex: number } };
+export type GraphNode = { id: string; type: "turn"; position: { x: number; y: number }; data: { title: string; originalPrompt: string; summary: string; threadId: string; threadTitle: string; rootName?: string; status: string; structural: boolean; turnIndex: number } };
 export type GraphSnapshot = { nodes: GraphNode[]; edges: Array<{ id: string; source: string; target: string; type: "smoothstep" }>; includedAncestorThreadIds: string[]; uncertain: string[] };
 
 function textOf(item: Record<string, unknown> | undefined): string {
@@ -135,14 +135,15 @@ export function project(canvas: CanvasState, threads: ThreadSnapshot[]): GraphSn
       if (seenTurns.has(turn.id)) return;
       seenTurns.add(turn.id);
       const user = (turn.items || []).find((x) => x.type === "userMessage");
-      const rawTitle = textOf(user).split("\n\n[Node Workflow 精确标题]")[0].split("\n\n本机附件路径：")[0];
+      const userText = textOf(user);
+      const preciseTitle = userText.includes("\n\n[Node Workflow 精确标题]");
+      const rawTitle = userText.split("\n\n[Node Workflow 精确标题]")[0].split("\n\n本机附件路径：")[0];
       const override = canvas.nodeOverrides[turn.id];
       const finalMessage = (turn.items || []).filter(item => item.type === "agentMessage" && typeof item.text === "string").at(-1);
       let generatedTitle: string | undefined;
       try { const output = JSON.parse(String(finalMessage?.text || "")) as { title?: unknown }; if (typeof output.title === "string") generatedTitle = output.title.trim().slice(0, 90) || undefined; } catch { /* A plain Markdown answer has no generated title. */ }
       nodes.push({ id: turn.id, type: "turn", position: { x: 0, y: 0 }, data: {
-        title: override?.title ?? (rawTitle.slice(0, 90) || "新对话"), originalPrompt: rawTitle,
-        generatedTitle: override?.title ? undefined : generatedTitle,
+        title: override?.title ?? (preciseTitle && generatedTitle ? generatedTitle : rawTitle.slice(0, 90) || "新对话"), originalPrompt: rawTitle,
         summary: override?.summary ?? summaryOf(turn),
         rootName: index === 0 && !thread.forkedFromId ? thread.name || undefined : undefined,
         threadId: thread.id, threadTitle: thread.name || thread.preview || thread.id.slice(0, 8), status: turn.status,

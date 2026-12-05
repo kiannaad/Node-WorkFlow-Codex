@@ -27,8 +27,8 @@ function groupThreads(rows: ThreadRow[]) {
   return [...roots.values()];
 }
 
-export default function SessionPicker({ workspacePending = false, selected, selectedThreadId, revision, onChange, onRenamed }: {
-  workspacePending?: boolean; selected: string[]; selectedThreadId?: string; revision: number; onChange(ids: string[], focusRoot?: string): Promise<void>; onRenamed(): Promise<void>;
+export default function SessionPicker({ workspacePending = false, selected, selectedThreadId, revision, onChange, onLocate, onRenamed }: {
+  workspacePending?: boolean; selected: string[]; selectedThreadId?: string; revision: number; onChange(ids: string[], focusRoot?: string): Promise<void>; onLocate(rootId: string, members: string[], end: "head" | "tail"): Promise<void>; onRenamed(): Promise<void>;
 }) {
   const selectionRef = useRef({ selected, onChange, busy: false });
   selectionRef.current.selected = selected;
@@ -163,6 +163,12 @@ export default function SessionPicker({ workspacePending = false, selected, sele
     catch (e) { setError(e instanceof Error ? e.message : "打开会话树失败"); }
     finally { selectionRef.current.busy = false; setBusy(false); }
   }
+  async function locate(root: Root, end: "head" | "tail") {
+    setMenu(null); setBusy(true); setError("");
+    try { await onLocate(root.thread.id, root.members, end); }
+    catch (e) { setError(e instanceof Error ? e.message : "定位根会话失败"); }
+    finally { setBusy(false); }
+  }
 
   async function archive(threadId: string, entireTree: boolean) {
     if (selectionRef.current.busy) return;
@@ -211,6 +217,8 @@ export default function SessionPicker({ workspacePending = false, selected, sele
   return <aside className="session-picker">
     {menu && createPortal(<div ref={menuRef} className="session-context-menu" role="menu" aria-label="会话操作" style={{ left: menu.x, top: menu.y }} onContextMenu={(event) => event.preventDefault()}>
       {menu.root && <button type="button" role="menuitem" onClick={() => rename(menu.root!)}><span aria-hidden="true">✎</span>重命名</button>}
+      {menu.root && <button type="button" role="menuitem" disabled={busy} onClick={() => void locate(menu.root!, "head")}><span aria-hidden="true">↖</span>定位头部节点</button>}
+      {menu.root && <button type="button" role="menuitem" disabled={busy} onClick={() => void locate(menu.root!, "tail")}><span aria-hidden="true">↘</span>定位根会话（尾部）</button>}
       <button type="button" role="menuitem" className="archive-action" disabled={busy} onClick={() => void archive(menu.id, Boolean(menu.root))}><span aria-hidden="true">▣</span>{menu.root ? "归档整棵会话树" : "归档此分支会话"}</button>
     </div>, document.body)}
     {renaming && <form className="rename-form" onSubmit={(event) => { event.preventDefault(); void saveName(); }}>
