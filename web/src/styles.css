@@ -14,6 +14,34 @@ button { color:inherit; cursor:pointer; }
 .workspace-gem { font-size:10px; color:#9c92dd; }
 .workspace-name i { width:6px;height:6px;border-radius:50%;background:#67c9a4; box-shadow:0 0 10px #67c9a499; }
 .top-actions { margin-left:auto; display:flex; align-items:center; gap:18px; }
+.guide-open { flex:none;border:1px solid #3b3b44;border-radius:8px;background:transparent;color:#c5c5cc;padding:7px 10px;font-size:12px;white-space:nowrap; }
+.guide-open:hover,.guide-open:focus-visible { background:#323239;color:#fff; }
+.guide-backdrop { position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:20px;background:#08090dc4;backdrop-filter:blur(5px); }
+.guide-panel { width:min(760px,100%);max-height:min(790px,100%);display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;border:1px solid #45454d;border-radius:16px;background:#242428;color:#ececef;box-shadow:0 24px 70px #000b; }
+.guide-header { display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:24px 28px 18px;border-bottom:1px solid #ffffff12; }
+.guide-header small { display:block;color:#a7a7af;font-size:10px;letter-spacing:.13em; }
+.guide-header h2 { margin:7px 0 0;font-size:26px;line-height:1.25;letter-spacing:-.035em; }
+.guide-close { flex:none;width:30px;height:30px;border:1px solid #55555c;border-radius:8px;background:#303035;color:#ddd;font-size:22px;line-height:1; }
+.guide-body { min-height:0;overflow:auto;padding:21px 28px 26px;scrollbar-width:thin; }
+.guide-lead { margin:0;color:#c7c7cc;line-height:1.75;font-size:13px; }
+.guide-map { display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:20px 0;padding:15px 17px;border:1px solid #ffffff16;border-radius:10px;background:#1d1d21;color:#aaa;font-size:12px; }
+.guide-map span { padding:6px 10px;border:1px solid #4b4b52;border-radius:7px;background:#2c2c31;color:#eee; }
+.guide-map b { font-size:17px;font-weight:400;color:#92929b; }
+.guide-concepts { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px; }
+.guide-concepts article { min-width:0;padding:15px;border:1px solid #ffffff18;border-radius:10px;background:#2b2b30; }
+.guide-concepts strong,.guide-note strong { font-size:13px; }
+.guide-concepts p,.guide-note p { margin:8px 0 0;color:#b5b5bc;font-size:12px;line-height:1.65; }
+.guide-steps { margin-top:25px; }
+.guide-steps h3 { margin:0 0 12px;font-size:16px; }
+.guide-steps ol { display:grid;gap:11px;margin:0;padding:0;list-style:none;counter-reset:guide-step; }
+.guide-steps li { position:relative;min-height:34px;padding-left:42px;counter-increment:guide-step; }
+.guide-steps li::before { content:counter(guide-step,decimal-leading-zero);position:absolute;left:0;top:0;color:#aeb0bb;font:12px/25px monospace; }
+.guide-steps li b { display:block;font-size:13px; }
+.guide-steps li span { display:block;margin-top:3px;color:#b2b2ba;font-size:12px;line-height:1.6; }
+.guide-note { margin-top:24px;padding:15px 17px;border-left:3px solid #aaa;border-radius:0 8px 8px 0;background:#303035; }
+.guide-footer { display:flex;align-items:center;justify-content:space-between;gap:15px;padding:14px 28px;border-top:1px solid #ffffff12;color:#9e9ea5;font-size:11px; }
+.guide-footer button { flex:none;border:1px solid #eee;border-radius:18px;background:#ececec;color:#222;padding:7px 16px;font-size:12px;font-weight:600; }
+@media (max-width:700px) { .guide-concepts { grid-template-columns:1fr; }.guide-header,.guide-body,.guide-footer { padding-left:18px;padding-right:18px; } }
 .connection { display:flex;align-items:center;gap:7px;color:#8b8d98;font:11px 'DM Mono',monospace; }
 .connection i { width:6px;height:6px;border-radius:50%;background:#e4aa6f; }
 .connection.online i { background:#72d3a6; box-shadow:0 0 9px #72d3a699; }
