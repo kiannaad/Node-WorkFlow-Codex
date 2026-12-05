@@ -218,7 +218,7 @@ export default function SessionPicker({ workspacePending = false, selected, sele
     {menu && createPortal(<div ref={menuRef} className="session-context-menu" role="menu" aria-label="会话操作" style={{ left: menu.x, top: menu.y }} onContextMenu={(event) => event.preventDefault()}>
       {menu.root && <button type="button" role="menuitem" onClick={() => rename(menu.root!)}><span aria-hidden="true">✎</span>重命名</button>}
       {menu.root && <button type="button" role="menuitem" disabled={busy} onClick={() => void locate(menu.root!, "head")}><span aria-hidden="true">↖</span>定位头部节点</button>}
-      {menu.root && <button type="button" role="menuitem" disabled={busy} onClick={() => void locate(menu.root!, "tail")}><span aria-hidden="true">↘</span>定位根会话（尾部）</button>}
+      {menu.root && <button type="button" role="menuitem" disabled={busy} onClick={() => void locate(menu.root!, "tail")}><span aria-hidden="true">↘</span>定位尾部节点</button>}
       <button type="button" role="menuitem" className="archive-action" disabled={busy} onClick={() => void archive(menu.id, Boolean(menu.root))}><span aria-hidden="true">▣</span>{menu.root ? "归档整棵会话树" : "归档此分支会话"}</button>
     </div>, document.body)}
     {renaming && <form className="rename-form" onSubmit={(event) => { event.preventDefault(); void saveName(); }}>

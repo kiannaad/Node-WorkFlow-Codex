@@ -1,6 +1,6 @@
 {
   "name": "codex-node-workflow",
-  "version": "0.1.47",
+  "version": "0.1.48",
   "description": "将 Codex 会话展开为可交互的轮次与分支画布",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",

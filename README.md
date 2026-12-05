@@ -2,7 +2,7 @@
 
 把 Codex 会话展开成可交互的树状画布，沿着同一条学习或工作路径继续对话，也可以从历史轮次另开分支。支持 **Codex Desktop 内嵌页面**和**本地浏览器**两种方式。
 
-当前版本：**0.1.47**。运行环境：**Windows、Node.js 24+、Codex CLI**。这是社区插件，不是 OpenAI 官方产品。
+当前版本：**0.1.48**。运行环境：**Windows、Node.js 24+、Codex CLI**。这是社区插件，不是 OpenAI 官方产品。
 
 [English](README.en.md) · [架构说明](docs/architecture.md) · [变更记录](CHANGELOG.md) · [安全说明](SECURITY.md)
 
