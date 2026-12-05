@@ -12,7 +12,7 @@
         "source": "local",
         "path": "./release/codex-node-workflow"
       },
-      "version": "0.1.43",
+      "version": "0.1.44",
       "description": "以树状画布管理 Codex 会话、续写与分支"
     }
   ]

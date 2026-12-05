@@ -30,6 +30,20 @@ with sync_playwright() as p:
     popup.hover();page.mouse.wheel(0,500);page.wait_for_function('document.querySelector(".command-popup").scrollTop > 0')
     page.get_by_text('提问标题与发送内容',exact=True).click();expect(popup).to_have_count(0)
     editor.fill('/study 请帮我学习 TypeScript，使用 @docs 记录笔记。')
+    # Clipboard images and copied video files enter the same attachment list as drag-and-drop.
+    editor.evaluate("""element => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([new Uint8Array([137,80,78,71])], 'image.png', {type:'image/png'}));
+      element.dispatchEvent(new ClipboardEvent('paste', {bubbles:true, cancelable:true, clipboardData:transfer}));
+    }""")
+    expect(page.locator('.composer-attachments li')).to_contain_text('粘贴图片-')
+    editor.evaluate("""element => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([new Uint8Array([0,0,0,24])], 'clip.mp4', {type:'video/mp4'}));
+      element.dispatchEvent(new ClipboardEvent('paste', {bubbles:true, cancelable:true, clipboardData:transfer}));
+    }""")
+    expect(page.locator('.composer-attachments li')).to_have_count(2)
+    expect(page.locator('.composer-attachments li').nth(1)).to_contain_text('clip.mp4')
     # A mention followed directly by punctuation stays ordinary text; recognized tokens require a complete name.
     Path('test-results').mkdir(exist_ok=True)
     page.screenshot(path='test-results/composer-commands.png')

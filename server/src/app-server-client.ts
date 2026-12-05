@@ -51,7 +51,7 @@ export class AppServerClient extends EventEmitter {
         this.emit("disconnected", error.message);
       });
       void this.request("initialize", {
-        clientInfo: { name: "codex-node-workflow", title: "Codex Node Workflow", version: "0.1.43" },
+        clientInfo: { name: "codex-node-workflow", title: "Codex Node Workflow", version: "0.1.44" },
         capabilities: { experimentalApi: true, requiredHumanApproval: true, requestAttestation: false },
       }).then(() => {
         this.notify("initialized", {});
