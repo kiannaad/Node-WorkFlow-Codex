@@ -8,3 +8,7 @@ export function savePreference(key: string, value: string) {
   sessionPreferences.set(key, value);
   try { window.localStorage.setItem(key, value); } catch { /* Keep the in-memory preference. */ }
 }
+export function clearPreference(key: string) {
+  sessionPreferences.delete(key);
+  try { window.localStorage.removeItem(key); } catch { /* Keep the in-memory preference. */ }
+}
