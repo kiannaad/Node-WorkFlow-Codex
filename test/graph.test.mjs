@@ -76,3 +76,14 @@ test('workspace discovery uses migrated native projects rather than stale legacy
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('JSON title is exposed separately while the original question stays available', () => {
+  const state={cwd:'C:/Example',threadIds:['root'],nodePositions:{},nodeOverrides:{}};
+  const prompt='帮我解释这段代码';
+  const instruction='\n\n[Node Workflow 精确标题]\n请仅输出有效 JSON 对象';
+  const turn={id:'turn',status:'completed',items:[{type:'userMessage',content:[{type:'text',text:prompt+instruction}]},{type:'agentMessage',text:JSON.stringify({title:'解释注册流程',answer:'完整回答'})}]};
+  const data=project(state,[{id:'root',turns:[turn]}]).nodes[0].data;
+  assert.equal(data.title,prompt);assert.equal(data.originalPrompt,prompt);assert.equal(data.generatedTitle,'解释注册流程');
+  state.nodeOverrides.turn={title:'手动标题'};
+  assert.equal(project(state,[{id:'root',turns:[turn]}]).nodes[0].data.generatedTitle,undefined);
+});

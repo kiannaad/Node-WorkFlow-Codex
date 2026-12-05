@@ -3,13 +3,13 @@ import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { readFile, realpath, stat, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { extname, join, normalize, dirname, resolve, isAbsolute } from "node:path";
 import { homedir } from "node:os";
-import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import type { AppServerClient, Decision } from "./app-server-client.js";
 import type { ApprovalRouter } from "./approval-router.js";
 import { workspaceOptions, rememberWorkspace, codexHome } from "./runtime-config.js";
 import { CreationOperations } from "./creation-operations.js";
 import { ThreadIndex } from "./services/thread-index.js";
+import { findCodeExecutable, parseLocalFileLocation } from "./code-location.js";
 
 const mime: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
 const json = (res: ServerResponse, status: number, value: unknown) => { res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(value)); };
@@ -279,14 +279,21 @@ export class WorkbenchServer {
         if (req.method === "POST" && (url.pathname === "/api/reveal" || url.pathname === "/api/open-file")) {
           const { path } = await this.body(req);
           if (typeof path !== "string" || path.length > 4096) return json(res, 400, { error: "无效的本地路径" });
-          const clean = path.replace(/:\d+(?::\d+)?$/, "").split("#")[0];
-          const local = /^file:\/\/\//i.test(clean) ? fileURLToPath(clean) : decodeURIComponent(clean).replace(/^\/(?=[A-Za-z]:)/, "");
+          const { path: local, line, column } = parseLocalFileLocation(path);
           if (/^[/\\]{2}/.test(local) || /["\u0000-\u001f]/.test(local) || local.replace(/^[A-Za-z]:[/\\]/, "").includes(":")) return json(res, 400, { error: "仅支持本机文件和文件夹" });
           const target = await realpath(resolve(this.cwd, local));
           if (!/^[A-Za-z]:\\/.test(target)) return json(res, 400, { error: "仅支持本机文件和文件夹" });
           const info = await stat(target);
           const folder = info.isDirectory() ? target : dirname(target);
           const openFile = url.pathname === "/api/open-file" && info.isFile();
+          if (openFile && line !== undefined) {
+            const editor = findCodeExecutable();
+            if (!editor) return json(res, 422, { error: "找不到 VS Code，无法定位代码行；请安装 VS Code 或将其加入 PATH" });
+            const child = spawn(editor, ["--goto", `${target}:${line}${column ? `:${column}` : ""}`], { windowsHide: true, stdio: "ignore" });
+            await new Promise<void>((resolve, reject) => { child.once("error", reject); child.once("spawn", resolve); });
+            child.unref();
+            return json(res, 200, { ok: true, line, column });
+          }
           const command = `Start-Process -FilePath '${target.replaceAll("'", "''")}'`;
           const child = openFile
             ? spawn(join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(command, "utf16le").toString("base64")], { windowsHide: true, stdio: "ignore" })
@@ -317,7 +324,7 @@ export class WorkbenchServer {
           if (b.cwd !== undefined && b.cwd !== requestCwd) return json(res, 409, { error: "工作区已切换，请回到原工作区检查任务" });
           const fingerprint = createHash("sha256").update(JSON.stringify(b)).digest("hex");
           const result = await this.creationOperations.run(b.requestId, requestCwd, fingerprint, async () => {
-            const result = await this.app.startRoot(requestCwd, prompt, typeof b.model === "string" ? b.model : undefined, await this.attachments(b.attachments));
+            const result = await this.app.startRoot(requestCwd, prompt, typeof b.model === "string" ? b.model : undefined, await this.attachments(b.attachments), b.titleMode === "precise");
             this.index.invalidate(result.threadId); this.publish({ type: "thread-created", ...result }); return result;
           });
           return json(res, 202, result);
@@ -332,7 +339,7 @@ export class WorkbenchServer {
           if (b.cwd !== undefined && b.cwd !== requestCwd) return json(res, 409, { error: "工作区已切换，请回到原工作区检查任务" });
           const fingerprint = createHash("sha256").update(threadId + JSON.stringify(b)).digest("hex");
           const result = await this.creationOperations.run(b.requestId, requestCwd, fingerprint, async () => {
-            const result = await this.app.sendFromNode(threadId, turnId, prompt, typeof b.model === "string" ? b.model : undefined, await this.attachments(b.attachments), b.forceFork === true);
+            const result = await this.app.sendFromNode(threadId, turnId, prompt, typeof b.model === "string" ? b.model : undefined, await this.attachments(b.attachments), b.forceFork === true, b.titleMode === "precise");
             this.index.invalidate(threadId); this.index.invalidate(result.threadId);
             this.publish({ type: result.action === "continued" ? "thread-updated" : "thread-created", ...result }); return result;
           });

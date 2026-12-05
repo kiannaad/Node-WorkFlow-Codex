@@ -7,7 +7,7 @@ export function creationRequestId() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 export type CreationResult = { threadId: string; turnId: string; action?: string };
-export type PendingCreation = { id: string; cwd: string; prompt: string; target?: GraphNode; files: File[]; model?: string; forceFork: boolean; position: { x: number; y: number }; stage: "queued" | "creating" | "syncing" | "error"; error?: string; result?: CreationResult };
+export type PendingCreation = { id: string; cwd: string; prompt: string; target?: GraphNode; files: File[]; model?: string; titleMode?: "question" | "precise"; forceFork: boolean; position: { x: number; y: number }; stage: "queued" | "creating" | "syncing" | "error"; error?: string; result?: CreationResult };
 export function pendingPosition(graph: GraphSnapshot, target?: GraphNode) {
   const position = { x: target ? target.position.x + 450 : 0, y: target ? target.position.y : graph.nodes.length ? Math.max(...graph.nodes.map(n => n.position.y)) + 250 : 0 };
   while (graph.nodes.some(n => Math.abs(n.position.x - position.x) < 390 && Math.abs(n.position.y - position.y) < 230)) position.y += 250;

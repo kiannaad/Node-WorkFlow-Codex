@@ -18,3 +18,11 @@ test('root and fork turns include structural references without losing images; d
  app.composerOptions=async()=>{throw Error('catalog offline')};await assert.rejects(app.startRoot('C:/Example','/study'),/catalog offline/);assert.equal(calls.length,0);
  await app.startRoot('C:/Example','plain message');assert.equal(calls[0].method,'thread/start');await app.close();
 });
+
+test('precise mode asks for JSON title and answer without changing ordinary mode',async()=>{
+ const app=new AppServerClient(),calls=[];app.start=async()=>{};app.request=async(method,params)=>{calls.push({method,params});return method==='turn/start'?{turn:{id:'turn'}}:{thread:{id:'thread'}};};
+ await app.startRoot('C:/Example','普通提问',undefined,[],true);
+ const precise=calls.find(c=>c.method==='turn/start').params.input[0].text;
+ assert.match(precise,/title 和 answer/);assert.match(precise,/普通提问/);
+ calls.length=0;await app.startRoot('C:/Example','普通提问');assert.equal(calls.find(c=>c.method==='turn/start').params.input[0].text,'普通提问');await app.close();
+});

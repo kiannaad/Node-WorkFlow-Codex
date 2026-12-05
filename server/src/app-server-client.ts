@@ -51,7 +51,7 @@ export class AppServerClient extends EventEmitter {
         this.emit("disconnected", error.message);
       });
       void this.request("initialize", {
-        clientInfo: { name: "codex-node-workflow", title: "Codex Node Workflow", version: "0.1.45" },
+        clientInfo: { name: "codex-node-workflow", title: "Codex Node Workflow", version: "0.1.46" },
         capabilities: { experimentalApi: true, requiredHumanApproval: true, requestAttestation: false },
       }).then(() => {
         this.notify("initialized", {});
@@ -191,19 +191,20 @@ export class AppServerClient extends EventEmitter {
       await this.request("thread/settings/update", { threadId, model });
     }
   }
-  private input(prompt: string, attachments: Array<{ path: string; image: boolean }>) {
+  private input(prompt: string, attachments: Array<{ path: string; image: boolean }>, preciseTitle = false) {
     const files = attachments.filter((file) => !file.image);
-    const text = files.length ? prompt + "\n\n本机附件路径：\n" + files.map((file) => file.path).join("\n") : prompt;
+    const request = preciseTitle ? prompt + "\n\n[Node Workflow 精确标题]\n请仅输出有效 JSON 对象，字段为 title 和 answer。title 是不超过 60 字的本轮回答精确标题；answer 是完整 Markdown 回答。不要使用代码围栏或额外文本。" : prompt;
+    const text = files.length ? request + "\n\n本机附件路径：\n" + files.map((file) => file.path).join("\n") : request;
     return [{ type: "text", text, text_elements: [] }, ...attachments.filter((file) => file.image).map((file) => ({ type: "localImage", path: file.path }))];
   }
-  async startRoot(cwd: string, prompt: string, model?: string, attachments: Array<{ path: string; image: boolean }> = []) {
+  async startRoot(cwd: string, prompt: string, model?: string, attachments: Array<{ path: string; image: boolean }> = [], preciseTitle = false) {
     await this.start();
     const references = /(?:^|\s)[/@][\p{L}\p{N}_]/u.test(prompt) ? composerReferences(prompt, await this.composerOptions(cwd)) : [];
     const started = await this.request<{ thread: { id: string } }>("thread/start", { cwd, model });
-    const turn = await this.request<{ turn: { id: string } }>("turn/start", { threadId: started.thread.id, cwd, input: [...this.input(prompt, attachments), ...references], model });
+    const turn = await this.request<{ turn: { id: string } }>("turn/start", { threadId: started.thread.id, cwd, input: [...this.input(prompt, attachments, preciseTitle), ...references], model });
     return { threadId: started.thread.id, turnId: turn.turn.id };
   }
-  async forkAt(threadId: string, lastTurnId: string, prompt: string, model?: string, attachments: Array<{ path: string; image: boolean }> = []) {
+  async forkAt(threadId: string, lastTurnId: string, prompt: string, model?: string, attachments: Array<{ path: string; image: boolean }> = [], preciseTitle = false) {
     await this.start();
     let references: ReturnType<typeof composerReferences> = [];
     if (/(?:^|\s)[/@][\p{L}\p{N}_]/u.test(prompt)) {
@@ -211,11 +212,11 @@ export class AppServerClient extends EventEmitter {
       references = composerReferences(prompt, await this.composerOptions(String(original.thread.cwd || "")));
     }
     const fork = await this.request<{ thread: { id: string } }>("thread/fork", { threadId, lastTurnId, excludeTurns: true, model });
-    const turn = await this.request<{ turn: { id: string } }>("turn/start", { threadId: fork.thread.id, input: [...this.input(prompt, attachments), ...references], model });
+    const turn = await this.request<{ turn: { id: string } }>("turn/start", { threadId: fork.thread.id, input: [...this.input(prompt, attachments, preciseTitle), ...references], model });
     return { threadId: fork.thread.id, turnId: turn.turn.id };
   }
   private nodeSubmissions = new Set<string>();
-  async sendFromNode(threadId: string, anchorTurnId: string, prompt: string, model?: string, attachments: Array<{ path: string; image: boolean }> = [], forceFork = false) {
+  async sendFromNode(threadId: string, anchorTurnId: string, prompt: string, model?: string, attachments: Array<{ path: string; image: boolean }> = [], forceFork = false, preciseTitle = false) {
     if (this.nodeSubmissions.has(threadId)) throw new Error("此会话正在提交，请勿重复发送");
     this.nodeSubmissions.add(threadId);
     try {
@@ -233,7 +234,7 @@ export class AppServerClient extends EventEmitter {
       const anchor = turns.find(turn => turn.id === anchorTurnId);
       if (!anchor) throw new Error("原轮次已不存在，请刷新后重新选择节点");
       if (!["completed", "interrupted", "failed", "cancelled"].includes(anchor.status)) throw new Error("该轮回复尚未结束，请完成后再继续");
-      if (forceFork || turns.at(-1)?.id !== anchorTurnId) return { ...await this.forkAt(threadId, anchorTurnId, prompt, model, attachments), action: "forked" as const };
+      if (forceFork || turns.at(-1)?.id !== anchorTurnId) return { ...await this.forkAt(threadId, anchorTurnId, prompt, model, attachments, preciseTitle), action: "forked" as const };
       const original = await this.readThread(threadId);
       const cwd = String(original.thread.cwd || "");
       const references = /(?:^|\s)[/@][\p{L}\p{N}_]/u.test(prompt) ? composerReferences(prompt, await this.composerOptions(cwd)) : [];
@@ -241,7 +242,7 @@ export class AppServerClient extends EventEmitter {
       await this.request("thread/resume", { threadId, excludeTurns: true, model });
       const latest = await this.request<{ data: Array<{ id: string; status: string }> }>("thread/turns/list", { threadId, sortDirection: "desc", limit: 1, itemsView: "summary" });
       if (latest.data[0]?.id !== anchorTurnId || !["completed", "interrupted", "failed", "cancelled"].includes(latest.data[0]?.status)) throw new Error("会话已更新，请刷新后从最新节点继续");
-      const result = await this.request<{ turn: { id: string } }>("turn/start", { threadId, cwd, input: [...this.input(prompt, attachments), ...references], model });
+      const result = await this.request<{ turn: { id: string } }>("turn/start", { threadId, cwd, input: [...this.input(prompt, attachments, preciseTitle), ...references], model });
       return { threadId, turnId: result.turn.id, action: "continued" as const };
     } finally { this.nodeSubmissions.delete(threadId); }
   }
