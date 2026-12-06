@@ -26,17 +26,20 @@ with sync_playwright() as p:
     expect(link).to_be_visible()
     link.click()
     expect(page.get_by_role('menu', name='文件打开方式')).to_have_count(0)
+    expect(page.locator('.link-status')).to_contain_text('已发送打开请求')
     assert len(calls) == 1 and calls[-1]['path'] == 'C:/work/index.ts' and calls[-1].get('mode') is None
     link.click(button='right')
     menu = page.get_by_role('menu', name='文件打开方式')
     expect(menu).to_be_visible()
-    menu.get_by_role('menuitem', name='在 VS Code 中打开').click()
+    menu.get_by_role('menuitem', name='在 VS Code 中打开').dispatch_event('pointerdown', {'pointerType': 'mouse', 'button': 0})
     assert calls[-1]['mode'] == 'editor'
+    expect(menu).to_have_count(0)
     link.click(button='right'); menu.get_by_role('menuitem', name='使用默认应用打开').click()
     assert calls[-1]['mode'] == 'default'
     link.click(button='right'); menu.get_by_role('menuitem', name='在资源管理器中显示').click()
     assert calls[-1]['mode'] == 'reveal'
     link.click(button='right'); page.keyboard.press('Escape'); expect(menu).to_have_count(0)
+    link.click(button='right'); page.locator('.link-menu-dismiss').click(position={'x': 10, 'y': 10}); expect(menu).to_have_count(0)
     page.locator('.final-answer a').nth(1).click()
     assert calls[-1]['path'].endswith('#L42')
     print('PASS local file link menu, open modes, Escape and line link')

@@ -51,8 +51,9 @@ with sync_playwright() as p:
     link=frame.locator('.final-answer a').first
     expect(link).to_be_visible()
     link.click(button='right')
-    frame.get_by_role('menuitem',name='在资源管理器中显示').click()
+    frame.get_by_role('menuitem',name='在资源管理器中显示').dispatch_event('pointerdown',{'pointerType':'mouse','button':0})
     page.wait_for_function('window.openFileRequests.length === 1')
+    expect(frame.locator('.link-status')).to_contain_text('已发送打开请求')
     assert page.evaluate('window.openFileRequests[0].mode')=='reveal'
     link.click(button='right')
     frame.get_by_role('menuitem',name='在 VS Code 中打开').click()
