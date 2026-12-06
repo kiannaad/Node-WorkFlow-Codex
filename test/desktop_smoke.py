@@ -8,6 +8,7 @@ canvas={'canvas':{'cwd':'C:\\Example','threadIds':['root'],'viewport':{'x':0,'y'
 host='''<script>
 const canvas=CANVAS;
 window.creationRequest=null;
+window.openFileRequests=[];
 window.finishCreation=()=>{
  const pending=window.creationRequest;
  const request=JSON.parse(pending.request.params.arguments.body);
@@ -22,8 +23,9 @@ window.addEventListener('message',event=>{
  if(request.method==='tools/call'){
   const path=request.params.arguments.path;let value={data:[]};
   if(path==='/api/threads' && request.params.arguments.method==='POST'){window.creationRequest={request,source:event.source};return;}
+  if(path==='/api/open-file')window.openFileRequests.push(JSON.parse(request.params.arguments.body));
   if(path.includes('/api/canvas'))value=canvas;
-  else if(path.includes('/answer'))value={data:[{turnId:'t1',item:{type:'agentMessage',phase:'final_answer',text:'```mermaid\\nflowchart LR\\n A --> B\\n```'}}]};
+  else if(path.includes('/answer'))value={data:[{turnId:'t1',item:{type:'agentMessage',phase:'final_answer',text:'[agent.ts](D:/DeepseekHarness/resources/app/dsh/node_modules/@deepseek-ai/dsh-agent-loop/src/agent.ts)\\n\\n```mermaid\\nflowchart LR\\n A --> B\\n```'}}]};
   else if(path.includes('/api/threads?'))value={data:canvas.graph.nodes.map(node=>({id:node.data.threadId,name:node.data.threadTitle})),nextCursor:null};
   else if(path.includes('/api/revision'))value={revision:1};
   else if(path.includes('/api/approvals'))value={approvals:[]};
@@ -46,6 +48,16 @@ with sync_playwright() as p:
     expect(frame.get_by_role('dialog',name='把对话看成一棵树')).to_be_visible()
     frame.get_by_role('button',name='关闭使用说明').click()
     frame.locator('.turn-card').click()
+    link=frame.locator('.final-answer a').first
+    expect(link).to_be_visible()
+    link.click(button='right')
+    frame.get_by_role('menuitem',name='在资源管理器中显示').click()
+    page.wait_for_function('window.openFileRequests.length === 1')
+    assert page.evaluate('window.openFileRequests[0].mode')=='reveal'
+    link.click(button='right')
+    frame.get_by_role('menuitem',name='在 VS Code 中打开').click()
+    page.wait_for_function('window.openFileRequests.length === 2')
+    assert page.evaluate('window.openFileRequests[1].mode')=='editor'
     expect(frame.locator('.mermaid-diagram svg')).to_have_count(1,timeout=30000)
     frame.get_by_role('button',name='单独浏览图表').click()
     expect(frame.get_by_role('dialog')).to_be_visible()

@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,7 +29,18 @@ export function findCodeExecutable(env = process.env) {
     env.ProgramFiles && join(env.ProgramFiles, "Microsoft VS Code", "Code.exe"),
     env["ProgramFiles(x86)"] && join(env["ProgramFiles(x86)"], "Microsoft VS Code", "Code.exe"),
   ].filter((candidate): candidate is string => Boolean(candidate));
-  return candidates.find(candidate => existsSync(candidate)) || undefined;
+  const direct = candidates.find(candidate => existsSync(candidate));
+  if (direct) return direct;
+  for (const hive of ["HKCU", "HKLM"]) {
+    try {
+      const output = execFileSync(join(env.SystemRoot || "C:\\Windows", "System32", "reg.exe"),
+        ["query", `${hive}\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\Code.exe`, "/ve"],
+        { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+      const match = /REG_(?:EXPAND_)?SZ\s+([^\r\n]*?Code\.exe)/i.exec(output);
+      if (match && existsSync(match[1].trim())) return match[1].trim();
+    } catch { /* registry entry absent */ }
+  }
+  return undefined;
 }
 
 export function isCodeFile(path: string) {

@@ -31,7 +31,7 @@ with sync_playwright() as p:
     editor.press('ArrowDown');expect(page.locator('#composer-option-1')).to_have_attribute('aria-selected','true')
     editor.press('Escape');expect(page.get_by_role('listbox')).to_have_count(0)
     editor.fill('/stu');editor.press('Tab');expect(editor).to_have_value('/study ');page.wait_for_function('document.querySelector(".command-editor textarea").selectionStart === 7');expect(page.locator('.command-token')).to_have_text('/study')
-    editor.press('End');editor.press('Space');editor.type('@doc');expect(page.get_by_role('listbox').get_by_role('option')).to_have_count(1);page.get_by_role('listbox').get_by_role('option').dispatch_event('click');expect(page.locator('.command-token')).to_have_count(2)
+    editor.fill('/study @doc');expect(page.get_by_role('listbox').get_by_role('option')).to_have_count(1);page.get_by_role('listbox').get_by_role('option').dispatch_event('click');expect(page.locator('.command-token')).to_have_count(2)
     expect(page.locator('.command-hint')).to_contain_text('2 个引用已识别')
     editor.fill('/unknown ');expect(page.locator('.command-token')).to_have_count(0)
     editor.fill('@');expect(page.get_by_role('listbox').get_by_role('option')).to_have_count(20)

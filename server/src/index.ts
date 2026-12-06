@@ -10,7 +10,7 @@ import { WorkbenchServer } from "./http-server.js";
 import { initialWorkspace } from "./runtime-config.js";
 import { fileURLToPath } from "node:url";
 
-const server = new McpServer({ name: "codex-node-workflow", version: "0.1.50" });
+const server = new McpServer({ name: "codex-node-workflow", version: "0.1.51" });
 const app = new AppServerClient();
 const approvals = new ApprovalRouter(app);
 const workbenches = new Map<string, WorkbenchServer>();
@@ -39,7 +39,7 @@ server.registerTool("open_node_workflow", {
   return { content: [{ type: "text", text: `Node workflow opened for ${result.workspace}: ${result.url}` }] };
 });
 
-const desktopUri = "ui://node-workflow/desktop-v0.1.50.html";
+const desktopUri = "ui://node-workflow/desktop-v0.1.51.html";
 let desktopWorkbench: Promise<WorkbenchServer> | undefined;
 function getDesktopWorkbench() {
   return desktopWorkbench ??= (async () => {
