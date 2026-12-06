@@ -9,7 +9,7 @@ import type { ApprovalRouter } from "./approval-router.js";
 import { workspaceOptions, rememberWorkspace, codexHome } from "./runtime-config.js";
 import { CreationOperations } from "./creation-operations.js";
 import { ThreadIndex } from "./services/thread-index.js";
-import { findCodeExecutable, parseLocalFileLocation } from "./code-location.js";
+import { findCodeExecutable, isCodeFile, parseLocalFileLocation } from "./code-location.js";
 
 const mime: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
 const json = (res: ServerResponse, status: number, value: unknown) => { res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(value)); };
@@ -277,19 +277,21 @@ export class WorkbenchServer {
           return json(res, 200, { ok: true });
         }
         if (req.method === "POST" && (url.pathname === "/api/reveal" || url.pathname === "/api/open-file")) {
-          const { path } = await this.body(req);
+          const { path, mode } = await this.body(req);
           if (typeof path !== "string" || path.length > 4096) return json(res, 400, { error: "无效的本地路径" });
+          if (mode !== undefined && (typeof mode !== "string" || !["editor", "default", "reveal"].includes(mode))) return json(res, 400, { error: "无效的打开方式" });
           const { path: local, line, column } = parseLocalFileLocation(path);
           if (/^[/\\]{2}/.test(local) || /["\u0000-\u001f]/.test(local) || local.replace(/^[A-Za-z]:[/\\]/, "").includes(":")) return json(res, 400, { error: "仅支持本机文件和文件夹" });
           const target = await realpath(resolve(this.cwd, local));
           if (!/^[A-Za-z]:\\/.test(target)) return json(res, 400, { error: "仅支持本机文件和文件夹" });
           const info = await stat(target);
           const folder = info.isDirectory() ? target : dirname(target);
-          const openFile = url.pathname === "/api/open-file" && info.isFile();
-          if (openFile && line !== undefined) {
+          const openFile = url.pathname === "/api/open-file" && info.isFile() && mode !== "reveal";
+          if (openFile && (mode === "editor" || mode !== "default" && (line !== undefined || isCodeFile(target)))) {
             const editor = findCodeExecutable();
-            if (!editor) return json(res, 422, { error: "找不到 VS Code，无法定位代码行；请安装 VS Code 或将其加入 PATH" });
-            const child = spawn(editor, ["--goto", `${target}:${line}${column ? `:${column}` : ""}`], { windowsHide: true, stdio: "ignore" });
+            if (!editor) return json(res, 422, { error: "找不到 VS Code；请安装 VS Code 或将其加入 PATH，或右键选择默认应用" });
+            const args = line !== undefined ? ["--goto", `${target}:${line}${column ? `:${column}` : ""}`] : [target];
+            const child = spawn(editor, args, { windowsHide: true, stdio: "ignore" });
             await new Promise<void>((resolve, reject) => { child.once("error", reject); child.once("spawn", resolve); });
             child.unref();
             return json(res, 200, { ok: true, line, column });

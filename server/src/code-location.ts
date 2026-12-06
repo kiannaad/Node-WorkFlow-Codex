@@ -30,3 +30,7 @@ export function findCodeExecutable(env = process.env) {
   ].filter((candidate): candidate is string => Boolean(candidate));
   return candidates.find(candidate => existsSync(candidate)) || undefined;
 }
+
+export function isCodeFile(path: string) {
+  return /\.(?:[cm]?[jt]sx?|jsonc?|md|css|scss|html?|vue|svelte|py|rs|go|java|c|cc|cpp|h|hpp|cs|sh|ps1|sql|ya?ml|toml)$/i.test(path);
+}

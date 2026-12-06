@@ -152,6 +152,9 @@ button { color:inherit; cursor:pointer; }
 .final-answer { color:#d7d6df;font:12px/1.75 'DM Sans',sans-serif;white-space:pre-wrap;word-break:break-word; }
 .final-answer { white-space:normal;overflow-wrap:anywhere; }
 .final-answer a { color:#c4b8ff;text-decoration:underline; }
+.link-context-menu { position:fixed;z-index:50;width:196px;padding:5px;border:1px solid #41434d;border-radius:10px;background:#25262c;box-shadow:0 14px 36px #0008; }
+.link-context-menu button { display:block;width:100%;padding:9px 10px;border:0;border-radius:6px;background:transparent;color:#e2e1e9;text-align:left;font-size:12px;cursor:pointer; }
+.link-context-menu button:hover,.link-context-menu button:focus-visible { outline:0;background:#3b3a47; }
 .final-answer pre { padding:10px;overflow:auto;background:#111218;border-radius:6px;white-space:pre; }
 .final-answer code { font-family:Consolas,monospace;background:#23242d;padding:1px 3px; }
 .final-answer pre code { padding:0;background:none; }
